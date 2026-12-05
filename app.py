@@ -12,7 +12,6 @@ try:
 except:
     ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
-# ================= 全局外观设置 =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -27,42 +26,51 @@ st.markdown("""
     .simple-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; margin-top: 10px; }
     .simple-table th { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #64748B; font-weight: normal; }
     .simple-table td { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #1E293B; }
+    .section-title { font-size: 18px; font-weight: bold; color: #1E293B; margin-top: 30px; margin-bottom: 15px; border-left: 4px solid #2563EB; padding-left: 10px; }
+    .scale-desc { background: #EFF6FF; color: #1D4ED8; padding: 10px 15px; border-radius: 6px; font-size: 14px; margin-bottom: 20px; }
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库初始化 =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, dimension TEXT, title TEXT, q_type TEXT, options TEXT)''')
+    # 🔥 新增：分区配置表（存储角色、分区名、分区提示语）
+    c.execute('''CREATE TABLE IF NOT EXISTS sections (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, section_name TEXT, intro_text TEXT)''')
+    # 题库表
+    c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, section_name TEXT, title TEXT, q_type TEXT, options TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, file_category TEXT, filename TEXT, time TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS intros (role TEXT PRIMARY KEY, content TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS global_texts (text_key TEXT, role TEXT, content TEXT, PRIMARY KEY (text_key, role))''')
     
+    # 初始化基础账号
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
         c.executemany("INSERT INTO users VALUES (?, ?, ?, ?)", [
             ("admin", "223322", "系统管理员", "课题组"),
-            ("teacher", "223322", "中小学教师", "海南中学"),
-            ("manager", "223322", "教学管理者", "海南中学"),
-            ("student", "223322", "学生", "海南中学"),
-            ("school", "223322", "负责人", "海南中学")
+            ("teacher", "223322", "中小学教师", "默认学校"),
+            ("student", "223322", "学生", "默认学校")
         ])
     
-    c.execute("SELECT COUNT(*) FROM intros")
+    # 初始化基础分区
+    c.execute("SELECT COUNT(*) FROM sections")
     if c.fetchone()[0] == 0:
-        c.executemany("INSERT INTO intros VALUES (?, ?)", [
-            ("中小学教师", "尊敬的老师：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。"),
-            ("教学管理者", "尊敬的领导：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。"),
-            ("学生", "亲爱的同学：你好！为了解中小学教学数字化转型情况，特邀请你填写本问卷。"),
-            ("负责人", "尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在此提交佐证材料。")
+        c.executemany("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", [
+            ("中小学教师", "第一部分 基本情况", "请选择符合您实际情况的选项。"),
+            ("中小学教师", "第二部分 成熟度情况", "请根据您的实际教学情况，对以下描述进行评价。1=非常不符合，5=非常符合。"),
+            ("学生", "第一部分 数字化学习情况", "请根据你的真实感受，对以下描述进行评价。1=非常不符合，5=非常符合。")
+        ])
+    
+    c.execute("SELECT COUNT(*) FROM global_texts")
+    if c.fetchone()[0] == 0:
+        c.executemany("INSERT INTO global_texts VALUES (?, ?, ?)", [
+            ("intro", "中小学教师", "尊敬的老师：您好！为了解中小学教学数字化转型情况，特邀请您填写本问卷。"),
+            ("intro", "学生", "亲爱的同学：你好！为了解中小学教学数字化转型情况，特邀请你填写本问卷。")
         ])
     
     conn.commit(); conn.close()
 init_db()
 
-# ================= 状态管理 =================
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
@@ -71,7 +79,7 @@ if not st.session_state.login:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
         st.markdown("<br><br>", unsafe_allow_html=True)
-        st.markdown("<div class='big-card' style='text-align:center;'><h3>账号登录</h3><p style='color:gray;'>请使用课题组发放的账号登录</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card' style='text-align:center;'><h3>账号登录</h3></div>", unsafe_allow_html=True)
         with st.form("login_form"):
             u = st.text_input("账号")
             p = st.text_input("密码", type="password")
@@ -86,62 +94,153 @@ if not st.session_state.login:
                     st.rerun()
                 else:
                     st.error("账号或密码错误")
-        with st.expander("默认账号（密码均为223322）"):
-            st.info("管理员：admin\n教师：teacher\n管理者：manager\n学生：student\n负责人：school")
 
 # ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
-    st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型评估系统</div><div class='nav-right'>管理端 | 课题组</div></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>数字化转型评估系统</div><div class='nav-right'>管理端</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
         st.session_state.clear(); st.rerun()
 
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库与指导语", "账号管理", "导入答卷/材料"])
+    tab1, tab2, tab3 = st.tabs(["题库与分区配置", "答卷明细", "账号管理"])
 
-    # ============ Tab 1: 总览看板 ============
     with tab1:
+        role_target = st.radio("选择配置身份", ["中小学教师", "学生"], horizontal=True)
+        
+        # 🔥 核心升级：独立的“分区管理”
+        st.markdown("<div class='big-card'><h4>分区与提示语管理</h4><p style='color:#64748B;'>先在这里建立好大分区（如：第二部分 成熟度），并写好提示语。加题时直接选即可。</p>", unsafe_allow_html=True)
+        
         conn = sqlite3.connect("eval_system.db")
-        df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
-        df_files = pd.read_sql_query("SELECT COUNT(*) as cnt FROM files", conn)
+        df_sec = pd.read_sql_query(f"SELECT section_name as 分区名称, intro_text as 提示语 FROM sections WHERE role='{role_target}'", conn)
         conn.close()
         
-        # 卡片数据
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown(f"<div class='metric-card'><div class='metric-value'>{len(df_ans) if not df_ans.empty else 0}</div><div class='metric-label'>答卷总数</div></div>", unsafe_allow_html=True)
-            st.markdown(f"<div class='metric-card'><div class='metric-value'>{df_files['cnt'].iloc[0]}</div><div class='metric-label'>材料文件数</div></div>", unsafe_allow_html=True)
-        with c2:
-            st.markdown(f"<div class='metric-card'><div class='metric-value'>{df_ans['school'].nunique() if not df_ans.empty else 0}</div><div class='metric-label'>覆盖学校数</div></div>", unsafe_allow_html=True)
-            st.markdown(f"<div class='metric-card'><div class='metric-value'>0</div><div class='metric-label'>待生成AI分析</div></div>", unsafe_allow_html=True)
+        if not df_sec.empty:
+            st.dataframe(df_sec, use_container_width=True)
+            
+        with st.form("add_sec"):
+            st.write("**新增分区**")
+            c1, c2 = st.columns(2)
+            new_sec_name = c1.text_input("分区名称 (如: 第二部分 成熟度)")
+            new_sec_intro = c2.text_area("该分区的统一提示语 (如: 请打分1-5分)")
+            if st.form_submit_button("保存分区"):
+                if new_sec_name:
+                    conn = sqlite3.connect("eval_system.db")
+                    c = conn.cursor()
+                    c.execute("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", (role_target, new_sec_name, new_sec_intro))
+                    conn.commit(); conn.close()
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        # 分身份统计大卡片
-        st.markdown("""
-        <div class='big-card'>
-            <h4 style='margin-top:0;'>分身份统计</h4>
-            <table class='simple-table'>
-                <tr><th>身份</th><th>样本数</th><th>平均综合得分</th><th>说明</th></tr>
-                <tr><td>中小学教师</td><td>1</td><td>85.0</td><td>问卷1（教师版）</td></tr>
-                <tr><td>教学管理者</td><td>0</td><td>0.0</td><td>问卷2（管理者版）</td></tr>
-                <tr><td>学生</td><td>0</td><td>0.0</td><td>问卷3（学生版）</td></tr>
-            </table>
-        </div>
-        """, unsafe_allow_html=True)
+        # 题目管理
+        st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
+        conn = sqlite3.connect("eval_system.db")
+        df_q = pd.read_sql_query(f"SELECT id as 题号, section_name as 所属分区, title as 题干, q_type as 题型 FROM questions WHERE role='{role_target}' ORDER BY id", conn)
+        # 获取已有的分区列表用于下拉框
+        c = conn.cursor()
+        c.execute("SELECT section_name FROM sections WHERE role=?", (role_target,))
+        sec_list = [row[0] for row in c.fetchall()]
+        conn.close()
+        
+        if not df_q.empty:
+            st.dataframe(df_q, use_container_width=True)
+            
+        with st.form("add_q"):
+            st.write("**新增题目**")
+            c1, c2 = st.columns(2)
+            # 🔥 这里直接下拉选分区，不用手打了
+            selected_sec = c1.selectbox("选择所属分区", sec_list if sec_list else ["请先去上方创建分区"])
+            new_type = c2.selectbox("题型", ["单选题", "多选题", "量表题(1-5)", "填空题"])
+            new_title = st.text_input("题干")
+            new_opts = st.text_area("选项 (每行一个，量表题不需要填)")
+            
+            if st.form_submit_button("新增题目"):
+                if new_title and selected_sec and selected_sec != "请先去上方创建分区":
+                    conn = sqlite3.connect("eval_system.db")
+                    c = conn.cursor()
+                    c.execute("INSERT INTO questions (role, section_name, title, q_type, options) VALUES (?, ?, ?, ?, ?)", 
+                              (role_target, selected_sec, new_title, new_type, new_opts))
+                    conn.commit(); conn.close()
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        # 手工绘制 L1-L5 进度条（使用纯 HTML，绝对不乱码）
-        st.markdown("""
-        <div class='big-card'>
-            <h4 style='margin-top:0;'>成熟度等级分布</h4>
-            <div style='margin-top:20px;'>
-                <div style='display:flex; align-items:center; margin-bottom:12px;'>
-                    <div style='background:#0F766E; color:white; padding:4px 10px; border-radius:12px; font-size:12px; width:100px; text-align:center;'>L5 引领期</div>
-                    <div style='flex-grow:1; margin:0 15px; background:#E2E8F0; height:12px; border-radius:6px;'>
-                        <div style='width:100%; background:#0F766E; height:100%; border-radius:6px;'></div>
-                    </div>
-                    <span style='font-size:14px; color:#475569;'>1 份</span>
-                </div>
-                <div style='display:flex; align-items:center; margin-bottom:12px;'>
-                    <div style='background:#2563EB; color:white; padding:4px 10px; border-radius:12px; font-size:12px; width:100px; text-align:center;'>L4 融合期</div>
-                    <div style='flex-grow:1; margin:0 15px; background:#E2E8F0; height:12px; border-radius:6px;'>
-                        <div style='width:0%; background:#2563EB; height:100%; border-radius:6px;'></div>
+    with tab2:
+        st.write("答卷明细开发中...")
+    with tab3:
+        st.write("账号管理开发中...")
+
+# ================= 普通用户答题端 =================
+else:
+    st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>评估系统</div><div class='nav-right'>当前身份：{st.session_state.role}</div></div>", unsafe_allow_html=True)
+    if st.sidebar.button("退出登录"):
+        st.session_state.clear(); st.rerun()
+
+    # 首页跳转逻辑
+    if st.session_state.page == "home":
+        st.markdown(f"<div class='big-card'><h2 style='text-align:center;'>评估系统</h2><p style='text-align:center;'>当前身份：{st.session_state.role}</p>", unsafe_allow_html=True)
+        if st.button("开始填写问卷", use_container_width=True):
+            st.session_state.page = "survey"
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    elif st.session_state.page == "survey":
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
+        
+        # 获取大前言
+        c.execute("SELECT content FROM global_texts WHERE text_key='intro' AND role=?", (st.session_state.role,))
+        intro = c.fetchone()
+        intro = intro[0] if intro else ""
+        
+        # 获取分区提示语字典
+        c.execute("SELECT section_name, intro_text FROM sections WHERE role=?", (st.session_state.role,))
+        sec_dict = dict(c.fetchall())
+        
+        qs = pd.read_sql_query("SELECT id, section_name, title, q_type, options FROM questions WHERE role=? ORDER BY id", conn, params=(st.session_state.role,))
+        conn.close()
+
+        st.markdown(f"<div class='big-card'><h3>评估问卷</h3><p style='color:#475569;'>{intro}</p></div>", unsafe_allow_html=True)
+        
+        if qs.empty:
+            st.warning("暂无题目。")
+        else:
+            with st.form("survey"):
+                answers = {}
+                last_section = ""
+                
+                for _, row in qs.iterrows():
+                    # 🔥 核心：遇到新分区，打印大标题和提前配置好的提示语
+                    if row['section_name'] != last_section:
+                        st.markdown(f"<div class='section-title'>{row['section_name']}</div>", unsafe_allow_html=True)
+                        # 从字典里调取这个分区的提示语
+                        sec_intro = sec_dict.get(row['section_name'], "")
+                        if sec_intro:
+                            st.markdown(f"<div class='scale-desc'>{sec_intro}</div>", unsafe_allow_html=True)
+                        last_section = row['section_name']
+                        
+                    st.markdown(f"<div class='big-card'><b>{row['title']}</b>", unsafe_allow_html=True)
+                    opts = row['options'].split("\n") if row['options'] else []
+                    
+                    if row['q_type'] == '量表题(1-5)':
+                        answers[row['id']] = st.radio("", ["1","2","3","4","5"], horizontal=True, key=f"q_{row['id']}", label_visibility="collapsed")
+                    elif row['q_type'] == '单选题':
+                        answers[row['id']] = st.radio("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
+                    elif row['q_type'] == '多选题':
+                        answers[row['id']] = st.multiselect("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
+                    elif row['q_type'] == '填空题':
+                        answers[row['id']] = st.text_input("", key=f"q_{row['id']}", label_visibility="collapsed")
+                    st.markdown("</div>", unsafe_allow_html=True)
+                
+                if st.form_submit_button("提交问卷", use_container_width=True):
+                    conn = sqlite3.connect("eval_system.db")
+                    c = conn.cursor()
+                    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    for q_id, ans in answers.items():
+                        if not ans and row['q_type'] == '多选题': ans = ""
+                        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
+                                  (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
+                    conn.commit(); conn.close()
+                    st.success("提交成功！感谢您的配合。")
+                    st.session_state.page = "home"
+                    st.rerun()                        <div style='width:0%; background:#2563EB; height:100%; border-radius:6px;'></div>
                     </div>
                     <span style='font-size:14px; color:#475569;'>0 份</span>
                 </div>
