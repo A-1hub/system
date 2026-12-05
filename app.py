@@ -8,10 +8,8 @@ from openai import OpenAI
 
 st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
-# ================= 密钥配置 =================
 ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
-# ================= 顶级 UI 复刻 CSS =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -40,7 +38,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库初始化 =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
@@ -57,15 +54,13 @@ def init_db():
             ("manager", "1", "教学管理者"),
             ("principal", "1", "负责人")
         ])
-    # ⚠️ 这里绝对没有任何题目插入，完全靠你手动在后台添加
+    c.execute("DELETE FROM questions")
     conn.commit(); conn.close()
 init_db()
 
-# ================= 状态初始化 =================
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
-# ================= 登录页 =================
 if not st.session_state.login:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
@@ -85,7 +80,6 @@ if not st.session_state.login:
             else:
                 st.error("账号或密码错误")
 
-# ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型成熟度评估系统</div><div class='nav-right'>管理端 | 课题组</div></div>", unsafe_allow_html=True)
     
@@ -145,24 +139,12 @@ elif st.session_state.role == "系统管理员":
             </div>
         </div>
         """, unsafe_allow_html=True)
-        
-        st.markdown("""
-        <div class='big-card'>
-            <h4>校级汇总（前 12 所）</h4>
-            <p style='font-size:12px; color:#64748B;'>加权规则：教师 35%、教学管理者 35%、学生 30%；某身份无样本时按其余权重重新归一。</p>
-            <table class='simple-table'>
-                <tr><th>学校</th><th>教师</th><th>管理者</th><th>学生</th><th>加权总分</th></tr>
-                <tr><td>暂无数据</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
-            </table>
-        </div>
-        """, unsafe_allow_html=True)
 
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
         df_all = pd.read_sql_query("SELECT a.school as 学校, a.role as 身份, q.title as 题目, a.answer as 得分, a.time as 提交时间 FROM answers a JOIN questions q ON a.q_id=q.id", conn)
         conn.close()
-        
         if not df_all.empty:
             st.dataframe(df_all, use_container_width=True)
             csv = df_all.to_csv(index=False).encode('utf-8-sig')
@@ -210,10 +192,10 @@ elif st.session_state.role == "系统管理员":
                 
         with st.expander("新增单道题目"):
             with st.form("add_q"):
-                new_dim = st.text_input("维度标签 (如: 规划与治理)")
+                new_dim = st.text_input("维度标签")
                 new_title = st.text_input("题干内容")
                 new_type = st.selectbox("题型", ["量表题", "单选题", "填空题"])
-                new_options = st.text_input("选项 (用英文逗号隔开，量表题可不填)")
+                new_options = st.text_input("选项 (用英文逗号隔开)")
                 if st.form_submit_button("发布"):
                     if new_title:
                         conn = sqlite3.connect("eval_system.db")
@@ -232,7 +214,6 @@ elif st.session_state.role == "系统管理员":
             st.success("文件已读取，系统将自动匹配列名。")
         st.markdown("</div>", unsafe_allow_html=True)
 
-# ================= 普通用户答题 =================
 else:
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型成熟度评估系统</div><div class='nav-right'>当前身份：{st.session_state.role} ({st.session_state.user})</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
