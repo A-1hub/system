@@ -6,7 +6,7 @@ from datetime import datetime
 
 st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
-# ================= 完美复刻的 UI 样式 (一字未动) =================
+# ================= 完美复刻的 UI 样式 =================
 st.markdown("""
 <style>
     .stApp { background-color: #F8FAFC; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -14,19 +14,15 @@ st.markdown("""
     .logo-box { background: #1D4ED8; color: white; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-right: 15px; font-size: 16px; }
     .nav-text { font-size: 16px; font-weight: bold; color: #1E293B; }
     .nav-right { margin-left: auto; color: #64748B; font-size: 14px; }
-    
     .metric-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 15px; border: 1px solid #F1F5F9; }
     .metric-value { font-size: 28px; font-weight: bold; color: #0F172A; line-height: 1.2; }
     .metric-label { font-size: 13px; color: #64748B; margin-top: 5px; }
-    
     .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
     .simple-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; margin-top: 10px; }
     .simple-table th { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #64748B; font-weight: normal; }
     .simple-table td { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #1E293B; }
-    
     .section-title { font-size: 18px; font-weight: bold; color: #1E293B; margin-top: 30px; margin-bottom: 15px; border-left: 4px solid #2563EB; padding-left: 10px; }
     .scale-desc { background: #EFF6FF; color: #1D4ED8; padding: 10px 15px; border-radius: 6px; font-size: 14px; margin-bottom: 20px; }
-    
     div[role="radiogroup"] { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
     div[role="radiogroup"] > label { background: white; border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px 20px; text-align: center; cursor: pointer; }
     div[role="radiogroup"] > label[data-checked="true"] { background: #EFF6FF; border-color: #2563EB; color: #2563EB; font-weight: bold; }
@@ -34,14 +30,23 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库初始化 (带自动兼容补丁) =================
+# ================= 终极防崩溃数据库初始化 =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT, name TEXT, region TEXT)''')
+    
+    # 创建用户表，如果旧表缺字段，它会直接报错，我们直接捕获并重建
+    try:
+        c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT, name TEXT, region TEXT)''')
+        c.execute("SELECT name FROM users LIMIT 1")
+    except sqlite3.OperationalError:
+        # 如果发现旧表缺 name 字段，说明旧库是坏的，直接狠心 drop 掉重建
+        c.execute("DROP TABLE users")
+        c.execute('''CREATE TABLE users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT, name TEXT, region TEXT)''')
+
     c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, title TEXT, q_type TEXT, options TEXT, is_scored INTEGER, is_required INTEGER, status TEXT DEFAULT 'active')''')
     
-    # 🌟 核心兼容补丁：如果旧库里没有 section_name，自动加上，绝不报错
+    # 同样的防崩溃补丁给 questions 表（防止缺 section_name）
     c.execute("PRAGMA table_info(questions)")
     cols = [info[1] for info in c.fetchall()]
     if "section_name" not in cols:
@@ -51,6 +56,7 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, region TEXT, contact TEXT, desc TEXT, filename TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT)''')
     
+    # 再次检查并插入默认账号
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
         c.executemany("INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)", [
@@ -78,9 +84,14 @@ if not st.session_state.login:
             if st.form_submit_button("登录", use_container_width=True):
                 conn = sqlite3.connect("eval_system.db")
                 c = conn.cursor()
-                c.execute("SELECT role, school, name, region FROM users WHERE username=? AND password=?", (u, p))
-                res = c.fetchone()
+                # 加了捕捉异常，防止万一
+                try:
+                    c.execute("SELECT role, school, name, region FROM users WHERE username=? AND password=?", (u, p))
+                    res = c.fetchone()
+                except:
+                    res = None
                 conn.close()
+                
                 if res:
                     st.session_state.login = True
                     st.session_state.role = res[0]
@@ -90,7 +101,7 @@ if not st.session_state.login:
                     st.session_state.region = res[3]
                     st.rerun()
                 else:
-                    st.error("账号或密码错误")
+                    st.error("账号或密码错误，请确认云端删除了旧的 eval_system.db 文件")
 
 # ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
@@ -100,7 +111,7 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "导入/链接"])
 
-    # ============ 截图 1 & 6: 总览看板 ============
+    # ============ 总览看板 ============
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -120,10 +131,6 @@ elif st.session_state.role == "系统管理员":
         <div class='big-card'>
             <div style='display:flex; justify-content:space-between; align-items:center;'>
                 <h4 style='margin:0;'>分身份统计</h4>
-                <div>
-                    <button style='background:white; border:1px solid #CBD5E1; padding:6px 12px; border-radius:6px;'>导出全部答卷 Excel</button>
-                    <button style='background:white; border:1px solid #CBD5E1; padding:6px 12px; border-radius:6px;'>打包下载 (答卷+材料)</button>
-                </div>
             </div>
             <table class='simple-table'>
                 <tr><th>身份</th><th>样本数</th><th>平均综合得分</th><th>说明</th></tr>
@@ -153,7 +160,7 @@ elif st.session_state.role == "系统管理员":
         </div>
         """, unsafe_allow_html=True)
 
-    # ============ 截图 2: 答卷明细 ============
+    # ============ 答卷明细 ============
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         c1, c2, c3 = st.columns(3)
@@ -178,7 +185,7 @@ elif st.session_state.role == "系统管理员":
             st.info("没有符合条件的答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 截图 3: 佐证材料 ============
+    # ============ 佐证材料 ============
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
         st.write("学校可按清单分批提交；同一学校多次提交会分别保留，便于追踪补充过程。")
@@ -196,7 +203,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无材料提交")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 截图 4: 题库管理 (完美融合分区) ============
+    # ============ 题库管理 (分区功能) ============
     with tab4:
         st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
         role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -205,7 +212,6 @@ elif st.session_state.role == "系统管理员":
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
         
-        # 获取当前已有分区
         c.execute("SELECT DISTINCT section_name FROM questions WHERE role=?", (role_target,))
         existing_sections = [row[0] for row in c.fetchall() if row[0]]
         if not existing_sections:
@@ -218,11 +224,8 @@ elif st.session_state.role == "系统管理员":
         with st.form("add_q"):
             st.write("**新增题目**")
             c1, c2 = st.columns(2)
-            
-            # 🔥 这里加了 "或者手动输入新分区" 输入框
             selected_sec = c1.selectbox("选择已有分区", existing_sections)
             new_sec = c1.text_input("或者输入新分区 (留空使用上方)")
-            
             new_type = c2.selectbox("题型", ["单选题", "多选题", "量表题(1-5)", "填空题"])
             new_title = st.text_input("题干")
             new_opts = st.text_area("选项 (每行一个，量表题不需要填)")
@@ -240,7 +243,7 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 截图 5: 账号管理 ============
+    # ============ 账号管理 ============
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
         with st.form("add_user"):
@@ -269,11 +272,9 @@ elif st.session_state.role == "系统管理员":
         st.dataframe(df_all_u, use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 截图 7: 门户与链接 ============
+    # ============ 门户与链接 ============
     with tab6:
         st.markdown("<div class='big-card'><h4>门户与链接配置</h4>", unsafe_allow_html=True)
-        st.write("在此配置问卷星的链接，学员登录后可直接点击跳转。")
-        
         role_link = st.selectbox("配置角色", ["中小学教师", "教学管理者", "学生", "负责人"])
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
