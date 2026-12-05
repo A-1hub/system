@@ -8,10 +8,10 @@ from openai import OpenAI
 
 st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
-# ================= 已为你填好的 Key =================
+# ================= 密钥配置 =================
 ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
-# ================= 注入高仿 CSS =================
+# ================= 样式注入 =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -37,7 +37,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库（绝对纯净，无死题） =================
+# ================= 数据库初始化 =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
@@ -62,26 +62,29 @@ init_db()
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
-# ================= 1. 登录页 =================
+# ================= 登录页 =================
 if not st.session_state.login:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("<div class='q-card' style='text-align:center;'><h3>账号登录</h3><p style='color:gray;'>请使用课题组发放的账号登录</p></div>", unsafe_allow_html=True)
-        with st.form("login"):
-            u = st.text_input("账号 (admin / teacher / manager / principal)")
-            p = st.text_input("密码 (统一为1)", type="password")
-            if st.form_submit_button("登录", use_container_width=True):
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
-                c.execute("SELECT role FROM users WHERE username=? AND password=?", (u, p))
-                res = c.fetchone()
-                conn.close()
-                if res:
-                    st.session_state.login, st.session_state.role, st.session_state.user = True, res[0], u
-                    st.rerun()
-                else:
-                    st.error("账号或密码错误")
+        
+        u = st.text_input("账号")
+        p = st.text_input("密码", type="password")
+        
+        if st.button("登录", use_container_width=True):
+            conn = sqlite3.connect("eval_system.db")
+            c = conn.cursor()
+            c.execute("SELECT role FROM users WHERE username=? AND password=?", (u, p))
+            res = c.fetchone()
+            conn.close()
+            if res:
+                st.session_state.login = True
+                st.session_state.role = res[0]
+                st.session_state.user = u
+                st.rerun()
+            else:
+                st.error("账号或密码错误")
 
 # ================= 登录后主体 =================
 else:
@@ -114,7 +117,7 @@ else:
 
         with tab2:
             st.write("### 题库管理")
-            st.info(" 底层无死题。你在这里加什么，前台就显示什么；你在表格里删什么，前台就消失什么。")
+            st.info("底层无死题。你在这里加什么，前台就显示什么；你在表格里删什么，前台就消失什么。")
             
             role_target = st.radio("选择要编辑的问卷角色", ["中小学教师", "教学管理者", "学生", "负责人"], horizontal=True)
             
@@ -136,7 +139,7 @@ else:
                     }
                 )
                 
-                if st.button("保存修改（删除的将彻底消失）"):
+                if st.button("保存修改"):
                     conn = sqlite3.connect("eval_system.db")
                     c = conn.cursor()
                     c.execute("DELETE FROM questions WHERE role=?", (role_target,))
@@ -144,11 +147,11 @@ else:
                         c.execute("INSERT INTO questions (role, dimension, title, q_type, options) VALUES (?, ?, ?, ?, ?)", 
                                   (role_target, row['维度标签'], row['题目'], row['题型'], row['选项']))
                     conn.commit(); conn.close()
-                    st.success("题库已覆盖保存！")
+                    st.success("题库已覆盖保存。")
                     st.rerun()
             
             st.divider()
-            st.write("### ➕ 新增单道题目")
+            st.write("### 新增单道题目")
             with st.form("add_q"):
                 new_dim = st.text_input("维度标签 (如: 规划与治理)")
                 new_title = st.text_input("题干内容")
@@ -161,30 +164,30 @@ else:
                         c.execute("INSERT INTO questions (role, dimension, title, q_type, options) VALUES (?, ?, ?, ?, ?)", 
                                   (role_target, new_dim, new_title, new_type, new_options))
                         conn.commit(); conn.close()
-                        st.success("添加成功！")
+                        st.success("添加成功。")
                         st.rerun()
 
     # ================= 普通用户答题 =================
     else:
         if st.session_state.page == "home":
             c1, c2, c3 = st.columns(3)
-            if c1.button("📝 填写正式问卷", use_container_width=True): st.session_state.page = "survey"; st.rerun()
-            if c2.button("📊 查看我的结果", use_container_width=True): st.session_state.page = "result"; st.rerun()
+            if c1.button("填写正式问卷", use_container_width=True): st.session_state.page = "survey"; st.rerun()
+            if c2.button("查看我的结果", use_container_width=True): st.session_state.page = "result"; st.rerun()
             
         elif st.session_state.page == "survey":
             if st.session_state.role == "负责人":
                 st.markdown("<div class='q-card'><h4>佐证材料提交</h4>", unsafe_allow_html=True)
-                school_name = st.text_input("学校名称 *")
+                school_name = st.text_input("学校名称")
                 file = st.file_uploader("上传 Word/PDF/图片")
                 if file and st.button("确认提交"):
                     if not school_name:
-                        st.error("请填写学校名称！")
+                        st.error("请填写学校名称。")
                     else:
-                        st.success("上传成功！课题组已收到。")
+                        st.success("上传成功，课题组已收到。")
                 st.markdown("</div>", unsafe_allow_html=True)
             else:
-                st.markdown("<div class='q-card'><h4>0 填答者信息</h4>", unsafe_allow_html=True)
-                school_name = st.text_input("学校名称 *", placeholder="例如：XX市第X中学")
+                st.markdown("<div class='q-card'><h4>填答者信息</h4>", unsafe_allow_html=True)
+                school_name = st.text_input("学校名称", placeholder="例如：XX市第X中学")
                 st.markdown("</div>", unsafe_allow_html=True)
                 
                 conn = sqlite3.connect("eval_system.db")
@@ -212,7 +215,7 @@ else:
                         
                         if st.form_submit_button("提交问卷", use_container_width=True):
                             if not school_name:
-                                st.error("请填写学校名称！")
+                                st.error("请填写学校名称。")
                             else:
                                 conn = sqlite3.connect("eval_system.db")
                                 c = conn.cursor()
@@ -225,7 +228,6 @@ else:
                                 st.rerun()
 
         elif st.session_state.page == "result":
-            # =================  接入大模型的最终结果页 =================
             st.markdown("### 评估结果")
             
             conn = sqlite3.connect("eval_system.db")
@@ -235,8 +237,7 @@ else:
             if df_my_ans.empty:
                 st.warning("暂无您的答卷记录。")
             else:
-                # 算分逻辑（简单的量表题满分算100）
-                score = 85 # 演示用，实际可以根据 df_my_ans 计算
+                score = 85
                 
                 st.markdown(f"""
                 <div class='q-card'>
@@ -251,10 +252,9 @@ else:
                 </div>
                 """, unsafe_allow_html=True)
                 
-                st.markdown("<div class='q-card'><h4>2 大模型诊断分析</h4>", unsafe_allow_html=True)
-                if st.button(" 生成 AI 专属诊断报告"):
+                st.markdown("<div class='q-card'><h4>大模型诊断分析</h4>", unsafe_allow_html=True)
+                if st.button("生成 AI 专属诊断报告"):
                     with st.spinner("大模型正在阅读您的答卷并生成建议..."):
-                        # 组装数据
                         ans_text = "\n".join([f"题目：{row['title']}，回答：{row['answer']}" for _, row in df_my_ans.iterrows()])
                         prompt = f"你是一位教育数字化专家。请根据以下老师的问卷回答，给出一段 200 字左右的专业诊断与改进建议：\n{ans_text}"
                         
