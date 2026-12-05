@@ -2,61 +2,17 @@ import streamlit as st
 import sqlite3
 import pandas as pd
 import os
-import io
 from datetime import datetime
 from openai import OpenAI
 
 st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
-# ================= 1. 密钥与基础设置 =================
 try:
     ZHIPU_API_KEY = st.secrets["ZHIPU_API_KEY"]
 except:
     ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
-# ================= 2. 彻底防崩的数据库初始化 =================
-def init_db():
-    conn = sqlite3.connect("eval_system.db")
-    c = conn.cursor()
-    # 用户表（带角色和学校）
-    c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
-    # 题库表（支持单选/多选/量表/填空，带是否必答、是否计分）
-    c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, dimension TEXT, title TEXT, q_type TEXT, options TEXT, is_required INTEGER DEFAULT 1, is_scored INTEGER DEFAULT 0)''')
-    # 答卷表（用于存储具体作答）
-    c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
-    # 佐证材料表
-    c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, file_category TEXT, filename TEXT, time TEXT)''')
-    # 指导语表
-    c.execute('''CREATE TABLE IF NOT EXISTS intros (role TEXT PRIMARY KEY, content TEXT)''')
-    # 外部链接表
-    c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT)''')
-    
-    # 初始化基础账号
-    c.execute("SELECT COUNT(*) FROM users")
-    if c.fetchone()[0] == 0:
-        c.executemany("INSERT INTO users VALUES (?, ?, ?, ?)", [
-            ("admin", "223322", "系统管理员", "课题组"),
-            ("teacher", "223322", "中小学教师", "默认学校"),
-            ("manager", "223322", "教学管理者", "默认学校"),
-            ("student", "223322", "学生", "默认学校"),
-            ("school", "223322", "负责人", "默认学校")
-        ])
-    
-    # 初始化指导语
-    c.execute("SELECT COUNT(*) FROM intros")
-    if c.fetchone()[0] == 0:
-        c.executemany("INSERT INTO intros VALUES (?, ?)", [
-            ("中小学教师", "尊敬的老师：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。"),
-            ("教学管理者", "尊敬的领导：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。"),
-            ("学生", "亲爱的同学：你好！为了解中小学教学数字化转型情况，特邀请你填写本问卷。"),
-            ("负责人", "尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在此提交佐证材料。")
-        ])
-    
-    conn.commit(); conn.close()
-
-init_db()
-
-# ================= 3. 极简高质感 UI 样式 =================
+# ================= 极简高质感 UI 样式 =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -72,16 +28,69 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 4. 状态初始化 =================
+# ================= 数据库平滑升级逻辑（绝不删库） =================
+def init_db():
+    conn = sqlite3.connect("eval_system.db")
+    c = conn.cursor()
+    
+    # 1. 用户表
+    c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
+    
+    # 2. 题库表 (带平滑升级检测)
+    c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, dimension TEXT, title TEXT, q_type TEXT, options TEXT)''')
+    # 检查旧表是否缺少新字段，如果缺，自动补上（这就叫平滑升级，不丢旧数据）
+    c.execute("PRAGMA table_info(questions)")
+    columns = [info[1] for info in c.fetchall()]
+    if "is_scored" not in columns:
+        c.execute("ALTER TABLE questions ADD COLUMN is_scored INTEGER DEFAULT 0")
+    if "is_required" not in columns:
+        c.execute("ALTER TABLE questions ADD COLUMN is_required INTEGER DEFAULT 1")
+        
+    # 3. 答卷表
+    c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
+    
+    # 4. 佐证材料表
+    c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, file_category TEXT, filename TEXT, time TEXT)''')
+    
+    # 5. 指导语表
+    c.execute('''CREATE TABLE IF NOT EXISTS intros (role TEXT PRIMARY KEY, content TEXT)''')
+    
+    # 6. 外部链接表
+    c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT)''')
+    
+    # 只有在完全没有数据的情况下，才插入默认基础账号
+    c.execute("SELECT COUNT(*) FROM users")
+    if c.fetchone()[0] == 0:
+        c.executemany("INSERT INTO users VALUES (?, ?, ?, ?)", [
+            ("admin", "223322", "系统管理员", "课题组"),
+            ("teacher", "223322", "中小学教师", "默认学校"),
+            ("manager", "223322", "教学管理者", "默认学校"),
+            ("student", "223322", "学生", "默认学校"),
+            ("school", "223322", "负责人", "默认学校")
+        ])
+    
+    # 平滑升级指导语
+    c.execute("SELECT COUNT(*) FROM intros")
+    if c.fetchone()[0] == 0:
+        c.executemany("INSERT INTO intros VALUES (?, ?)", [
+            ("中小学教师", "尊敬的老师：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。本次调查以匿名方式进行，结果仅用于教育科学研究。"),
+            ("教学管理者", "尊敬的领导：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。本次调查以匿名方式进行，结果仅用于教育科学研究。"),
+            ("学生", "亲爱的同学：你好！为了解中小学教学数字化转型情况，特邀请你填写本问卷。请认真阅读所有题目，按照自己的真实想法作答。"),
+            ("负责人", "尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在此提交佐证材料。")
+        ])
+    
+    conn.commit(); conn.close()
+init_db()
+
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
-# ================= 5. 登录页 =================
+# ================= 登录页 =================
 if not st.session_state.login:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
         st.markdown("<br><br>", unsafe_allow_html=True)
-        st.markdown("<div class='big-card' style='text-align:center;'><h3>中小学教学数字化转型评估系统</h3><p style='color:gray;'>请使用课题组发放的账号登录</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card' style='text-align:center;'><h3>账号登录</h3><p style='color:gray;'>请使用课题组发放的账号登录</p></div>", unsafe_allow_html=True)
         with st.form("login_form"):
             u = st.text_input("账号")
             p = st.text_input("密码", type="password")
@@ -99,13 +108,13 @@ if not st.session_state.login:
         with st.expander("默认账号（密码均为223322）"):
             st.info("管理员：admin\n教师：teacher\n管理者：manager\n学生：student\n负责人：school")
 
-# ================= 6. 系统管理员后台 =================
+# ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型评估系统</div><div class='nav-right'>管理端 | 课题组</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
         st.session_state.clear(); st.rerun()
 
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库与指导语", "账号管理", "导入答卷/材料"])
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库与指导语", "账号管理", "门户与链接配置"])
 
     with tab1:
         conn = sqlite3.connect("eval_system.db")
@@ -127,7 +136,7 @@ elif st.session_state.role == "系统管理员":
         if not df.empty:
             st.dataframe(df, use_container_width=True)
             csv = df.to_csv(index=False).encode('utf-8-sig')
-            st.download_button("导出当前结果 Excel", csv, "答卷明细.csv", "text/csv")
+            st.download_button("导出全部答卷 Excel", csv, "答卷明细.csv", "text/csv")
         else:
             st.info("暂无数据")
         st.markdown("</div>", unsafe_allow_html=True)
@@ -195,7 +204,7 @@ elif st.session_state.role == "系统管理员":
 
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
-        st.write("默认固定账号已自动创建（密码 223322）。新增账号后把账号与密码发给填答者即可。")
+        st.write("默认固定账号已自动创建（密码 223322）。")
         
         with st.form("add_user"):
             st.write("**新增单个账号**")
@@ -246,9 +255,29 @@ elif st.session_state.role == "系统管理员":
         st.markdown("</div>", unsafe_allow_html=True)
 
     with tab6:
-        st.markdown("<div class='big-card'><h4>导入答卷与佐证材料</h4><p style='color:#64748B;'>用于“方向二”：在问卷星或微信小程序收集后，把导出的表格与材料导入本系统。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>外部链接配置与导入</h4>", unsafe_allow_html=True)
+        st.write("用于“方向二”：如果使用问卷星收集数据，可在此配置链接并导入表格。")
         
-        st.write("**① 导入问卷星答卷 (xlsx/csv)**")
+        st.write("**① 配置外部问卷链接**")
+        role_link = st.selectbox("配置角色", ["中小学教师", "教学管理者", "学生", "负责人"], key="link_role")
+        
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
+        c.execute("SELECT link FROM external_links WHERE role=?", (role_link,))
+        current_link = c.fetchone()
+        current_link = current_link[0] if current_link else ""
+        conn.close()
+
+        new_link = st.text_input("问卷星链接 (URL)", value=current_link)
+        if st.button("保存外部链接"):
+            conn = sqlite3.connect("eval_system.db")
+            c = conn.cursor()
+            c.execute("INSERT OR REPLACE INTO external_links (role, link) VALUES (?, ?)", (role_link, new_link))
+            conn.commit(); conn.close()
+            st.success("外部链接已保存！")
+
+        st.divider()
+        st.write("**② 导入问卷星答卷 (xlsx/csv)**")
         with st.form("import_answers"):
             role_import = st.selectbox("问卷身份", ["中小学教师", "教学管理者", "学生", "负责人"])
             uploaded_excel = st.file_uploader("选择 Excel 或 CSV 文件", type=["xlsx", "csv"])
@@ -256,17 +285,14 @@ elif st.session_state.role == "系统管理员":
                 if uploaded_excel:
                     try:
                         df_imp = pd.read_excel(uploaded_excel) if uploaded_excel.name.endswith('xlsx') else pd.read_csv(uploaded_excel)
-                        # 这里仅做演示，实际需要根据列名匹配题目ID，为了不报错，我们把导入的数据作为普通记录存在answers表里
                         conn = sqlite3.connect("eval_system.db")
                         c = conn.cursor()
                         count = 0
-                        # 假设导入的表格里有一列叫"学校"
                         school_col = "学校" if "学校" in df_imp.columns else None
                         for _, row in df_imp.iterrows():
-                            school_name = row[school_col] if school_col else "问卷星导入学校"
+                            school_name = row[school_col] if school_col else "问卷星导入"
                             for col in df_imp.columns:
                                 if col != school_col:
-                                    # 将列名视为题干，值视为回答
                                     c.execute("SELECT id FROM questions WHERE title=? AND role=?", (col, role_import))
                                     q_res = c.fetchone()
                                     if q_res:
@@ -281,7 +307,7 @@ elif st.session_state.role == "系统管理员":
                     st.warning("请先选择文件")
         st.markdown("</div>", unsafe_allow_html=True)
 
-# ================= 7. 普通用户端 =================
+# ================= 普通用户端 =================
 else:
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型评估系统</div><div class='nav-right'>当前身份：{st.session_state.role} ({st.session_state.school})</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
@@ -290,11 +316,21 @@ else:
     if st.session_state.page == "home":
         st.markdown(f"<div class='big-card'><h2 style='text-align:center;'>中小学教学数字化转型评估系统</h2><p style='text-align:center; color:#64748B;'>当前身份：{st.session_state.role} ({st.session_state.school})</p><br>", unsafe_allow_html=True)
         
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
+        c.execute("SELECT link FROM external_links WHERE role=?", (st.session_state.role,))
+        ext_link_res = c.fetchone()
+        ext_link = ext_link_res[0] if ext_link_res else ""
+        conn.close()
+
         c1, c2 = st.columns(2)
         if st.session_state.role == "负责人":
             if c1.button("提交佐证材料", use_container_width=True): st.session_state.page = "upload"; st.rerun()
         else:
-            if c1.button("填写正式问卷", use_container_width=True): st.session_state.page = "survey"; st.rerun()
+            if ext_link and ext_link.startswith("http"):
+                st.markdown(f'<a href="{ext_link}" target="_blank"><button style="width:100%; height:50px; background-color:#2563EB; color:white; border:none; border-radius:8px; font-size:16px; margin-bottom:20px;">前往填写正式问卷 (问卷星)</button></a>', unsafe_allow_html=True)
+                
+            if c1.button("使用系统自带问卷填写", use_container_width=True): st.session_state.page = "survey"; st.rerun()
             if c2.button("我的答卷与结果", use_container_width=True): st.session_state.page = "result"; st.rerun()
         
         st.markdown("</div>", unsafe_allow_html=True)
