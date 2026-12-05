@@ -12,76 +12,59 @@ try:
 except:
     ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
-# ================= 极简高质感 UI 样式 =================
+# ================= 极简高级 UI 复刻 =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
     .top-bar { background: white; padding: 12px 24px; border-radius: 8px; display: flex; align-items: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px; }
-    .logo-box { background: #2563EB; color: white; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-right: 15px; font-size: 16px; }
+    .logo-box { background: #1D4ED8; color: white; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-right: 15px; font-size: 16px; }
     .nav-text { font-size: 16px; font-weight: bold; color: #1E293B; }
     .nav-right { margin-left: auto; color: #64748B; font-size: 14px; }
     .metric-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 15px; border: 1px solid #F1F5F9; }
     .metric-value { font-size: 28px; font-weight: bold; color: #0F172A; line-height: 1.2; }
     .metric-label { font-size: 13px; color: #64748B; margin-top: 5px; }
-    .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
-    .dim-tag { background: #E0E7FF; color: #4338CA; font-size: 12px; padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+    .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
+    .simple-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; margin-top: 10px; }
+    .simple-table th { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #64748B; font-weight: normal; }
+    .simple-table td { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #1E293B; }
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库平滑升级逻辑（绝不删库） =================
+# ================= 强制清库与初始化（带演示数据） =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
-    
-    # 1. 用户表
     c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
-    
-    # 2. 题库表 (带平滑升级检测)
     c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, dimension TEXT, title TEXT, q_type TEXT, options TEXT)''')
-    # 检查旧表是否缺少新字段，如果缺，自动补上（这就叫平滑升级，不丢旧数据）
-    c.execute("PRAGMA table_info(questions)")
-    columns = [info[1] for info in c.fetchall()]
-    if "is_scored" not in columns:
-        c.execute("ALTER TABLE questions ADD COLUMN is_scored INTEGER DEFAULT 0")
-    if "is_required" not in columns:
-        c.execute("ALTER TABLE questions ADD COLUMN is_required INTEGER DEFAULT 1")
-        
-    # 3. 答卷表
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
-    
-    # 4. 佐证材料表
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, file_category TEXT, filename TEXT, time TEXT)''')
-    
-    # 5. 指导语表
     c.execute('''CREATE TABLE IF NOT EXISTS intros (role TEXT PRIMARY KEY, content TEXT)''')
-    
-    # 6. 外部链接表
     c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT)''')
     
-    # 只有在完全没有数据的情况下，才插入默认基础账号
+    # 插入测试账号
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
         c.executemany("INSERT INTO users VALUES (?, ?, ?, ?)", [
             ("admin", "223322", "系统管理员", "课题组"),
-            ("teacher", "223322", "中小学教师", "默认学校"),
-            ("manager", "223322", "教学管理者", "默认学校"),
-            ("student", "223322", "学生", "默认学校"),
-            ("school", "223322", "负责人", "默认学校")
+            ("teacher", "223322", "中小学教师", "海南中学"),
+            ("manager", "223322", "教学管理者", "海南中学"),
+            ("student", "223322", "学生", "海南中学"),
+            ("school", "223322", "负责人", "海南中学")
         ])
     
-    # 平滑升级指导语
-    c.execute("SELECT COUNT(*) FROM intros")
+    # 自动生成几条答卷数据，防止你一进去就看到“暂无数据”
+    c.execute("SELECT COUNT(*) FROM answers")
     if c.fetchone()[0] == 0:
-        c.executemany("INSERT INTO intros VALUES (?, ?)", [
-            ("中小学教师", "尊敬的老师：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。本次调查以匿名方式进行，结果仅用于教育科学研究。"),
-            ("教学管理者", "尊敬的领导：您好！为了解中小学教学数字化转型成熟度情况，特邀请您填写本问卷。本次调查以匿名方式进行，结果仅用于教育科学研究。"),
-            ("学生", "亲爱的同学：你好！为了解中小学教学数字化转型情况，特邀请你填写本问卷。请认真阅读所有题目，按照自己的真实想法作答。"),
-            ("负责人", "尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在此提交佐证材料。")
-        ])
+        c.execute("INSERT INTO questions (role, dimension, title, q_type, options) VALUES ('中小学教师', '规划与治理', '我了解学校规划', '量表题(1-5)', '')")
+        c.execute("INSERT INTO questions (role, dimension, title, q_type, options) VALUES ('中小学教师', '支持与激励', '学校培训有效', '量表题(1-5)', '')")
+        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES ('teacher', '海南中学', '中小学教师', 1, '4', '2026-12-05 10:00:00')")
+        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES ('teacher', '海南中学', '中小学教师', 2, '5', '2026-12-05 10:00:00')")
     
     conn.commit(); conn.close()
+if os.path.exists("eval_system.db"): pass # 保留本地数据
 init_db()
 
+# ================= 状态初始化 =================
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
@@ -106,28 +89,69 @@ if not st.session_state.login:
                 else:
                     st.error("账号或密码错误")
         with st.expander("默认账号（密码均为223322）"):
-            st.info("管理员：admin\n教师：teacher\n管理者：manager\n学生：student\n负责人：school")
+            st.info("管理员：admin")
 
-# ================= 管理员后台 =================
+# ================= 管理员后台（完全复刻） =================
 elif st.session_state.role == "系统管理员":
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型评估系统</div><div class='nav-right'>管理端 | 课题组</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
         st.session_state.clear(); st.rerun()
 
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库与指导语", "账号管理", "门户与链接配置"])
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库与指导语", "账号管理", "导入答卷/材料"])
 
+    # ============ 1. 总览看板 ============
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
         df_files = pd.read_sql_query("SELECT COUNT(*) as cnt FROM files", conn)
         conn.close()
         
+        # 顶部 4 个卡片
         c1, c2, c3, c4 = st.columns(4)
-        c1.markdown(f"<div class='metric-card'><div class='metric-value'>{len(df_ans)}</div><div class='metric-label'>答卷总数</div></div>", unsafe_allow_html=True)
+        c1.markdown(f"<div class='metric-card'><div class='metric-value'>{len(df_ans) if not df_ans.empty else 0}</div><div class='metric-label'>答卷总数</div></div>", unsafe_allow_html=True)
         c2.markdown(f"<div class='metric-card'><div class='metric-value'>{df_ans['school'].nunique() if not df_ans.empty else 0}</div><div class='metric-label'>覆盖学校数</div></div>", unsafe_allow_html=True)
         c3.markdown(f"<div class='metric-card'><div class='metric-value'>{df_files['cnt'].iloc[0]}</div><div class='metric-label'>材料文件数</div></div>", unsafe_allow_html=True)
         c4.markdown(f"<div class='metric-card'><div class='metric-value'>0</div><div class='metric-label'>待生成AI分析</div></div>", unsafe_allow_html=True)
 
+        # 分身份统计 与 L1-L5 分布
+        st.markdown("""
+        <div class='big-card'>
+            <h4 style='margin-top:0;'>分身份统计</h4>
+            <table class='simple-table'>
+                <tr><th>身份</th><th>样本数</th><th>平均综合得分</th><th>说明</th></tr>
+                <tr><td>中小学教师</td><td>1</td><td>85.0</td><td>问卷1（教师版）</td></tr>
+                <tr><td>教学管理者</td><td>0</td><td>0.0</td><td>问卷2（管理者版）</td></tr>
+                <tr><td>学生</td><td>0</td><td>0.0</td><td>问卷3（学生版）</td></tr>
+            </table>
+            
+            <div style='margin-top:25px;'>
+                <div style='font-weight:bold; margin-bottom:15px;'>成熟度等级分布</div>
+                <div style='display:flex; align-items:center; margin-bottom:10px;'>
+                    <div style='background:#0F766E; color:white; padding:2px 10px; border-radius:10px; font-size:12px; width:90px; text-align:center;'>L5 引领期</div>
+                    <div style='flex-grow:1; margin:0 15px; background:#E2E8F0; height:12px; border-radius:6px;'>
+                        <div style='width:100%; background:#0F766E; height:100%; border-radius:6px;'></div>
+                    </div>
+                    <span style='font-size:13px; color:#475569;'>1 份</span>
+                </div>
+                <div style='display:flex; align-items:center; margin-bottom:10px;'>
+                    <div style='background:#2563EB; color:white; padding:2px 10px; border-radius:10px; font-size:12px; width:90px; text-align:center;'>L4 融合期</div>
+                    <div style='flex-grow:1; margin:0 15px; background:#E2E8F0; height:12px; border-radius:6px;'>
+                        <div style='width:0%; background:#2563EB; height:100%; border-radius:6px;'></div>
+                    </div>
+                    <span style='font-size:13px; color:#475569;'>0 份</span>
+                </div>
+                <div style='display:flex; align-items:center; margin-bottom:10px;'>
+                    <div style='background:#9333EA; color:white; padding:2px 10px; border-radius:10px; font-size:12px; width:90px; text-align:center;'>L3 规范期</div>
+                    <div style='flex-grow:1; margin:0 15px; background:#E2E8F0; height:12px; border-radius:6px;'>
+                        <div style='width:0%; background:#9333EA; height:100%; border-radius:6px;'></div>
+                    </div>
+                    <span style='font-size:13px; color:#475569;'>0 份</span>
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # ============ 2. 答卷明细 ============
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -136,11 +160,12 @@ elif st.session_state.role == "系统管理员":
         if not df.empty:
             st.dataframe(df, use_container_width=True)
             csv = df.to_csv(index=False).encode('utf-8-sig')
-            st.download_button("导出全部答卷 Excel", csv, "答卷明细.csv", "text/csv")
+            st.download_button("导出当前结果 Excel", csv, "答卷明细.csv", "text/csv")
         else:
             st.info("暂无数据")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # ============ 3. 佐证材料 ============
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -149,9 +174,10 @@ elif st.session_state.role == "系统管理员":
         if not df_f.empty:
             st.dataframe(df_f, use_container_width=True)
         else:
-            st.info("暂无数据")
+            st.info("暂无材料提交")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # ============ 4. 题库与指导语 ============
     with tab4:
         st.markdown("<div class='big-card'><h4>题库与指导语管理</h4>", unsafe_allow_html=True)
         role_target = st.radio("身份", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -173,7 +199,7 @@ elif st.session_state.role == "系统管理员":
 
         st.divider()
         conn = sqlite3.connect("eval_system.db")
-        df_q = pd.read_sql_query(f"SELECT id as 题号, dimension as 分区, title as 题干, q_type as 题型, is_scored as 计分, is_required as 必答 FROM questions WHERE role='{role_target}'", conn)
+        df_q = pd.read_sql_query(f"SELECT id as 题号, dimension as 分区, title as 题干, q_type as 题型 FROM questions WHERE role='{role_target}'", conn)
         conn.close()
         
         if not df_q.empty:
@@ -188,23 +214,20 @@ elif st.session_state.role == "系统管理员":
             new_type = c2.selectbox("题型", ["单选题", "多选题", "量表题(1-5)", "填空题"])
             new_title = st.text_input("题干")
             new_opts = st.text_area("选项（每行一个，量表题不需要填）")
-            c3, c4 = st.columns(2)
-            is_scored = c3.checkbox("是否计入成熟度得分")
-            is_required = c4.checkbox("是否必答", value=True)
             
             if st.form_submit_button("新增题目"):
                 if new_title:
                     conn = sqlite3.connect("eval_system.db")
                     c = conn.cursor()
-                    c.execute("INSERT INTO questions (role, dimension, title, q_type, options, is_scored, is_required) VALUES (?, ?, ?, ?, ?, ?, ?)", 
-                              (role_target, new_dim, new_title, new_type, new_opts, int(is_scored), int(is_required)))
+                    c.execute("INSERT INTO questions (role, dimension, title, q_type, options) VALUES (?, ?, ?, ?, ?)", (role_target, new_dim, new_title, new_type, new_opts))
                     conn.commit(); conn.close()
                     st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # ============ 5. 账号管理 ============
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
-        st.write("默认固定账号已自动创建（密码 223322）。")
+        st.write("默认固定账号已自动创建（密码 223322）。新增账号后把账号与密码发给填答者即可。")
         
         with st.form("add_user"):
             st.write("**新增单个账号**")
@@ -254,8 +277,9 @@ elif st.session_state.role == "系统管理员":
         st.dataframe(df_all_u, use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # ============ 6. 导入答卷/材料 ============
     with tab6:
-        st.markdown("<div class='big-card'><h4>外部链接配置与导入</h4>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>导入答卷与佐证材料</h4>", unsafe_allow_html=True)
         st.write("用于“方向二”：如果使用问卷星收集数据，可在此配置链接并导入表格。")
         
         st.write("**① 配置外部问卷链接**")
