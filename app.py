@@ -7,6 +7,13 @@ from openai import OpenAI
 
 st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
+# ================= 绝对暴力清库（解决云端旧表结构报错） =================
+if os.path.exists("eval_system.db"):
+    try:
+        os.remove("eval_system.db")
+    except:
+        pass
+
 try:
     ZHIPU_API_KEY = st.secrets["ZHIPU_API_KEY"]
 except:
