@@ -50,10 +50,10 @@ def init_db():
     
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
-        # 增加了一个默认的管理员账号
-        c.execute("INSERT INTO users VALUES ('admin', '1', '系统管理员', '课题组')")
+        # 默认管理员的密码改为了 223322
+        c.execute("INSERT INTO users VALUES ('admin', '223322', '系统管理员', '课题组')")
     
-    # 强制清空题库
+    # 强制清空题库，无死题
     c.execute("DELETE FROM questions")
     conn.commit(); conn.close()
 init_db()
@@ -160,7 +160,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无佐证材料")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 4. 题库管理 (补齐多选题)
+    # 4. 题库管理
     with tab4:
         st.markdown("<div class='big-card'><h4>题库管理 · 在线配置</h4><p style='color:#64748B;'>底层无死题。支持单选题、多选题、量表题、填空题。</p>", unsafe_allow_html=True)
         role_target = st.radio("选择题库", ["中小学教师", "教学管理者", "学生", "负责人"], horizontal=True)
@@ -203,9 +203,9 @@ elif st.session_state.role == "系统管理员":
                         st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 5. 账号管理 (新增功能)
+    # 5. 账号管理
     with tab5:
-        st.markdown("<div class='big-card'><h4>账号管理</h4><p style='color:#64748B;'>为不同学校的管理者或教师开通账号。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>账号管理</h4><p style='color:#64748B;'>为不同学校的管理者或教师开通账号。默认初始密码223322。</p>", unsafe_allow_html=True)
         
         conn = sqlite3.connect("eval_system.db")
         df_users = pd.read_sql_query("SELECT username as 账号, password as 密码, role as 身份, school as 所属学校 FROM users WHERE role != '系统管理员'", conn)
@@ -217,7 +217,7 @@ elif st.session_state.role == "系统管理员":
         with st.expander("新增账号"):
             with st.form("add_user"):
                 new_user = st.text_input("账号")
-                new_pwd = st.text_input("密码")
+                new_pwd = st.text_input("密码", value="223322")
                 new_role = st.selectbox("身份", ["中小学教师", "教学管理者", "学生", "负责人"])
                 new_school = st.text_input("所属学校")
                 if st.form_submit_button("创建账号"):
@@ -289,7 +289,6 @@ else:
                     c = conn.cursor()
                     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     for q_id, ans in answers.items():
-                        # 如果多选题没选，存空字符串
                         if not ans and row['q_type'] == '多选题': ans = ""
                         c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
                                   (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
