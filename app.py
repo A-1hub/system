@@ -39,7 +39,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库初始化 =================
+# ================= 数据库初始化（强制覆盖旧密码） =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
@@ -48,11 +48,14 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, filename TEXT, filepath TEXT, time TEXT)''')
     
-    c.execute("SELECT COUNT(*) FROM users")
+    # 1. 检查管理员是否存在，不存在则写入 admin/223322
+    c.execute("SELECT COUNT(*) FROM users WHERE username='admin'")
     if c.fetchone()[0] == 0:
         c.execute("INSERT INTO users VALUES ('admin', '223322', '系统管理员', '课题组')")
+        
+    # 2. 暴力锁死：不管旧数据库里存的是什么，强制把所有非管理员的密码改掉
+    c.execute("UPDATE users SET password = '223322' WHERE role != '系统管理员'")
     
-    c.execute("DELETE FROM questions")
     conn.commit(); conn.close()
 init_db()
 
@@ -79,6 +82,10 @@ if not st.session_state.login:
                 st.rerun()
             else:
                 st.error("账号或密码错误")
+                
+        # 折叠展示快捷密码提示
+        with st.expander("默认账号（首次部署后请尽快修改密码）"):
+            st.info("系统管理员账号：admin，密码：223322。\n\n其他身份账号请登录后，在「账号管理」中添加。")
 
 # ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
@@ -89,6 +96,7 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "导入答卷"])
 
+    # 1. 总览看板
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -131,6 +139,7 @@ elif st.session_state.role == "系统管理员":
         </div>
         """, unsafe_allow_html=True)
 
+    # 2. 答卷明细
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -144,6 +153,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 3. 佐证材料
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料收集</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -155,8 +165,9 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无佐证材料")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 4. 题库管理
     with tab4:
-        st.markdown("<div class='big-card'><h4>题库管理</h4><p style='color:#64748B;'>底层无死题。支持单选题、多选题、量表题、填空题。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>题库管理</h4><p style='color:#64748B;'>支持单选题、多选题、量表题、填空题。</p>", unsafe_allow_html=True)
         role_target = st.radio("选择题库", ["中小学教师", "教学管理者", "学生", "负责人"], horizontal=True)
         
         conn = sqlite3.connect("eval_system.db")
@@ -197,8 +208,9 @@ elif st.session_state.role == "系统管理员":
                         st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 5. 账号管理
     with tab5:
-        st.markdown("<div class='big-card'><h4>账号管理</h4><p style='color:#64748B;'>为不同学校的管理者或教师开通账号。默认初始密码223322。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>账号管理</h4><p style='color:#64748B;'>默认初始密码223322。</p>", unsafe_allow_html=True)
         
         conn = sqlite3.connect("eval_system.db")
         df_users = pd.read_sql_query("SELECT username as 账号, password as 密码, role as 身份, school as 所属学校 FROM users WHERE role != '系统管理员'", conn)
@@ -227,6 +239,7 @@ elif st.session_state.role == "系统管理员":
                         st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 6. 导入答卷
     with tab6:
         st.markdown("<div class='big-card'><h4>导入答卷与佐证材料</h4><p style='color:#64748B;'>用于问卷星或微信小程序收集后，把导出的表格与材料导入本系统。</p>", unsafe_allow_html=True)
         st.write("1. 导入问卷星答卷 (xlsx/csv)")
