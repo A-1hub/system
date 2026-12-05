@@ -10,6 +10,7 @@ st.set_page_config(page_title="数字化转型评估系统", layout="wide")
 
 ZHIPU_API_KEY = "68761e4162514cc69d7f81acaf52e3de.A0AckUSWD4MVhUB9" 
 
+# ================= 顶级 UI 复刻 CSS =================
 st.markdown("""
 <style>
     .stApp { background-color: #F5F7FA; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; }
@@ -21,7 +22,7 @@ st.markdown("""
     .metric-value { font-size: 28px; font-weight: bold; color: #0F172A; line-height: 1.2; }
     .metric-label { font-size: 13px; color: #64748B; margin-top: 5px; }
     .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
-    div[role="radiogroup"] { display: flex; gap: 10px; margin-bottom: 15px; }
+    div[role="radiogroup"] { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
     div[role="radiogroup"] > label { background: white; border: 1px solid #CBD5E1; border-radius: 8px; padding: 15px 20px; text-align: center; cursor: pointer; min-width: 70px; transition: all 0.2s; }
     div[role="radiogroup"] > label:hover { border-color: #2563EB; }
     div[role="radiogroup"] > label[data-checked="true"] { background: #EFF6FF; border-color: #2563EB; color: #2563EB; font-weight: bold; }
@@ -38,29 +39,30 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# ================= 数据库初始化（绝对纯净） =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, dimension TEXT, title TEXT, q_type TEXT, options TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, filename TEXT, filepath TEXT, time TEXT)''')
     
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
-        c.executemany("INSERT INTO users VALUES (?, ?, ?)", [
-            ("admin", "1", "系统管理员"),
-            ("teacher", "1", "中小学教师"), 
-            ("manager", "1", "教学管理者"),
-            ("principal", "1", "负责人")
-        ])
+        # 增加了一个默认的管理员账号
+        c.execute("INSERT INTO users VALUES ('admin', '1', '系统管理员', '课题组')")
+    
+    # 强制清空题库
     c.execute("DELETE FROM questions")
     conn.commit(); conn.close()
 init_db()
 
+# ================= 状态初始化 =================
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
 
+# ================= 登录页 =================
 if not st.session_state.login:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
@@ -71,23 +73,25 @@ if not st.session_state.login:
         if st.button("登录", use_container_width=True):
             conn = sqlite3.connect("eval_system.db")
             c = conn.cursor()
-            c.execute("SELECT role FROM users WHERE username=? AND password=?", (u, p))
+            c.execute("SELECT role, school FROM users WHERE username=? AND password=?", (u, p))
             res = c.fetchone()
             conn.close()
             if res:
-                st.session_state.login, st.session_state.role, st.session_state.user = True, res[0], u
+                st.session_state.login, st.session_state.role, st.session_state.user, st.session_state.school = True, res[0], u, res[1]
                 st.rerun()
             else:
                 st.error("账号或密码错误")
 
+# ================= 管理员后台 =================
 elif st.session_state.role == "系统管理员":
     st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型成熟度评估系统</div><div class='nav-right'>管理端 | 课题组</div></div>", unsafe_allow_html=True)
     
     if st.sidebar.button("退出登录"):
         st.session_state.clear(); st.rerun()
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "导入答卷/材料"])
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "导入答卷"])
 
+    # 1. 总览看板
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -126,20 +130,11 @@ elif st.session_state.role == "系统管理员":
                     <div class='progress-bg' style='margin:0 10px; flex-grow:1;'></div>
                     <span style='font-size:12px;'>0 份</span>
                 </div>
-                <div style='display:flex; align-items:center; margin-bottom:8px;'>
-                    <div style='background:#D97706; color:white; padding:2px 10px; border-radius:10px; font-size:12px; width:80px; text-align:center;'>L2 探索期</div>
-                    <div class='progress-bg' style='margin:0 10px; flex-grow:1;'></div>
-                    <span style='font-size:12px;'>0 份</span>
-                </div>
-                <div style='display:flex; align-items:center; margin-bottom:8px;'>
-                    <div style='background:#DC2626; color:white; padding:2px 10px; border-radius:10px; font-size:12px; width:80px; text-align:center;'>L1 起步期</div>
-                    <div class='progress-bg' style='margin:0 10px; flex-grow:1;'></div>
-                    <span style='font-size:12px;'>0 份</span>
-                </div>
             </div>
         </div>
         """, unsafe_allow_html=True)
 
+    # 2. 答卷明细
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -153,6 +148,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 3. 佐证材料
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料收集</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -164,8 +160,9 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无佐证材料")
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 4. 题库管理 (补齐多选题)
     with tab4:
-        st.markdown("<div class='big-card'><h4>题库管理 · 在线配置</h4><p style='color:#64748B;'>底层无死题。你添加什么，前端就显示什么。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>题库管理 · 在线配置</h4><p style='color:#64748B;'>底层无死题。支持单选题、多选题、量表题、填空题。</p>", unsafe_allow_html=True)
         role_target = st.radio("选择题库", ["中小学教师", "教学管理者", "学生", "负责人"], horizontal=True)
         
         conn = sqlite3.connect("eval_system.db")
@@ -194,7 +191,7 @@ elif st.session_state.role == "系统管理员":
             with st.form("add_q"):
                 new_dim = st.text_input("维度标签")
                 new_title = st.text_input("题干内容")
-                new_type = st.selectbox("题型", ["量表题", "单选题", "填空题"])
+                new_type = st.selectbox("题型", ["量表题", "单选题", "多选题", "填空题"])
                 new_options = st.text_input("选项 (用英文逗号隔开)")
                 if st.form_submit_button("发布"):
                     if new_title:
@@ -206,7 +203,39 @@ elif st.session_state.role == "系统管理员":
                         st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # 5. 账号管理 (新增功能)
     with tab5:
+        st.markdown("<div class='big-card'><h4>账号管理</h4><p style='color:#64748B;'>为不同学校的管理者或教师开通账号。</p>", unsafe_allow_html=True)
+        
+        conn = sqlite3.connect("eval_system.db")
+        df_users = pd.read_sql_query("SELECT username as 账号, password as 密码, role as 身份, school as 所属学校 FROM users WHERE role != '系统管理员'", conn)
+        conn.close()
+        
+        if not df_users.empty:
+            st.dataframe(df_users, use_container_width=True)
+        
+        with st.expander("新增账号"):
+            with st.form("add_user"):
+                new_user = st.text_input("账号")
+                new_pwd = st.text_input("密码")
+                new_role = st.selectbox("身份", ["中小学教师", "教学管理者", "学生", "负责人"])
+                new_school = st.text_input("所属学校")
+                if st.form_submit_button("创建账号"):
+                    if new_user and new_pwd and new_school:
+                        conn = sqlite3.connect("eval_system.db")
+                        c = conn.cursor()
+                        try:
+                            c.execute("INSERT INTO users (username, password, role, school) VALUES (?, ?, ?, ?)", (new_user, new_pwd, new_role, new_school))
+                            conn.commit()
+                            st.success(f"账号 {new_user} 创建成功！")
+                        except:
+                            st.error("该账号已存在！")
+                        conn.close()
+                        st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # 6. 导入答卷
+    with tab6:
         st.markdown("<div class='big-card'><h4>导入答卷与佐证材料</h4><p style='color:#64748B;'>用于问卷星或微信小程序收集后，把导出的表格与材料导入本系统。</p>", unsafe_allow_html=True)
         st.write("1. 导入问卷星答卷 (xlsx/csv)")
         uploaded = st.file_uploader("上传 Excel", type=["xlsx", "csv"])
@@ -214,13 +243,14 @@ elif st.session_state.role == "系统管理员":
             st.success("文件已读取，系统将自动匹配列名。")
         st.markdown("</div>", unsafe_allow_html=True)
 
+# ================= 普通用户答题 =================
 else:
-    st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型成熟度评估系统</div><div class='nav-right'>当前身份：{st.session_state.role} ({st.session_state.user})</div></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='top-bar'><div class='logo-box'>数</div><div class='nav-text'>中小学教学数字化转型成熟度评估系统</div><div class='nav-right'>当前身份：{st.session_state.role} ({st.session_state.school})</div></div>", unsafe_allow_html=True)
     if st.sidebar.button("退出登录"):
         st.session_state.clear(); st.rerun()
 
     if st.session_state.page == "home":
-        st.markdown(f"<div class='big-card'><h2 style='text-align:center;'>中小学教学数字化转型成熟度评估系统</h2><p style='text-align:center; color:#64748B;'>当前身份：{st.session_state.role} ({st.session_state.user})</p><br>", unsafe_allow_html=True)
+        st.markdown(f"<div class='big-card'><h2 style='text-align:center;'>中小学教学数字化转型成熟度评估系统</h2><p style='text-align:center; color:#64748B;'>当前身份：{st.session_state.role} ({st.session_state.school})</p><br>", unsafe_allow_html=True)
         
         c1, c2, c3 = st.columns(3)
         if c1.button("填写正式问卷", use_container_width=True): st.session_state.page = "survey"; st.rerun()
@@ -229,10 +259,6 @@ else:
         st.markdown("</div>", unsafe_allow_html=True)
         
     elif st.session_state.page == "survey":
-        st.markdown("<div class='big-card'><h4>填答者信息</h4><p style='color:#64748B;'>问卷本身匿名，学校名称用于后续按学校汇总成熟度，请如实填写。</p>", unsafe_allow_html=True)
-        school_name = st.text_input("学校名称 *", placeholder="例如：XX市第X中学")
-        st.markdown("</div>", unsafe_allow_html=True)
-        
         conn = sqlite3.connect("eval_system.db")
         qs = pd.read_sql_query("SELECT id, dimension, title, q_type, options FROM questions WHERE role=? ORDER BY id", conn, params=(st.session_state.role,))
         conn.close()
@@ -252,23 +278,24 @@ else:
                         opts = row['options'].split(",") if row['options'] else []
                         if row['q_type'] == '单选题':
                             answers[row['id']] = st.radio("", opts, key=f"q_{row['id']}")
+                        elif row['q_type'] == '多选题':
+                            answers[row['id']] = st.multiselect("", opts, key=f"q_{row['id']}")
                         elif row['q_type'] == '填空题':
                             answers[row['id']] = st.text_input("", key=f"q_{row['id']}")
                         st.markdown("</div>", unsafe_allow_html=True)
                 
                 if st.form_submit_button("提交问卷", use_container_width=True):
-                    if not school_name:
-                        st.error("请填写学校名称！")
-                    else:
-                        conn = sqlite3.connect("eval_system.db")
-                        c = conn.cursor()
-                        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        for q_id, ans in answers.items():
-                            c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
-                                      (st.session_state.user, school_name, st.session_state.role, q_id, ans, now))
-                        conn.commit(); conn.close()
-                        st.session_state.page = "result"
-                        st.rerun()
+                    conn = sqlite3.connect("eval_system.db")
+                    c = conn.cursor()
+                    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    for q_id, ans in answers.items():
+                        # 如果多选题没选，存空字符串
+                        if not ans and row['q_type'] == '多选题': ans = ""
+                        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
+                                  (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
+                    conn.commit(); conn.close()
+                    st.session_state.page = "result"
+                    st.rerun()
 
     elif st.session_state.page == "result":
         st.markdown("### 评估结果")
