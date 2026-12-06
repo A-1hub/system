@@ -167,17 +167,16 @@ elif st.session_state.role == "系统管理员":
         st.write("**一、 分区与指导语**")
         c.execute("SELECT id, section_name, intro_text FROM sections WHERE role=?", (role_target,))
         for sec in c.fetchall():
-            with st.container():
-                col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
-                col1.write(f"**{sec[1]}**")
-                col2.write(sec[2] if sec[2] else "无提示语")
-                if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
-                    st.session_state.edit_sec = (sec[0], sec[1], sec[2])
-                    st.rerun()
-                if col4.button("删除", key=f"del_sec_{sec[0]}"):
-                    c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
-                    conn.commit()
-                    st.rerun()
+            col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
+            col1.write(f"**{sec[1]}**")
+            col2.write(sec[2] if sec[2] else "无提示语")
+            if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
+                st.session_state.edit_sec = (sec[0], sec[1], sec[2])
+                st.rerun()
+            if col4.button("删除", key=f"del_sec_{sec[0]}"):
+                c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
+                conn.commit()
+                st.rerun()
 
         if st.session_state.edit_sec:
             s_id, s_name, s_intro = st.session_state.edit_sec
@@ -205,18 +204,17 @@ elif st.session_state.role == "系统管理员":
         st.write("**二、 题目管理**")
         c.execute("SELECT id, section_name, title, q_type, options, status FROM questions WHERE role=?", (role_target,))
         for q in c.fetchall():
-            with st.container():
-                col1, col2, col3, col4 = st.columns([1, 4, 1, 1])
-                col1.write(f"**{q[1]}**")
-                col2.write(q[2])
-                if col3.button("编辑", key=f"edit_q_{q[0]}"):
-                    st.session_state.edit_q = q
-                    st.rerun()
-                if col4.button("删除", key=f"del_q_{q[0]}"):
-                    c.execute("DELETE FROM questions WHERE id=?", (q[0],))
-                    conn.commit()
-                    st.rerun()
-                    
+            col1, col2, col3, col4 = st.columns([1, 4, 1, 1])
+            col1.write(f"**{q[1]}**")
+            col2.write(q[2])
+            if col3.button("编辑", key=f"edit_q_{q[0]}"):
+                st.session_state.edit_q = q
+                st.rerun()
+            if col4.button("删除", key=f"del_q_{q[0]}"):
+                c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                conn.commit()
+                st.rerun()
+                
         if st.session_state.edit_q:
             q_id, q_sec, q_title, q_type, q_opts, q_status = st.session_state.edit_q
             with st.form("edit_q_form"):
@@ -253,18 +251,17 @@ elif st.session_state.role == "系统管理员":
         c.execute("SELECT username, role, school FROM users")
         users = c.fetchall()
         for u in users:
-            with st.container():
-                col1, col2, col3, col4 = st.columns([2, 3, 1, 1])
-                col1.write(f"**{u[0]}**")
-                col2.write(f"{u[1]} - {u[2]}")
-                if col3.button("编辑", key=f"edit_u_{u[0]}"):
-                    st.session_state.edit_u = u
-                    st.rerun()
-                if col4.button("删除", key=f"del_u_{u[0]}"):
-                    c.execute("DELETE FROM users WHERE username=?", (u[0],))
-                    conn.commit()
-                    st.rerun()
-                    
+            col1, col2, col3, col4 = st.columns([2, 3, 1, 1])
+            col1.write(f"**{u[0]}**")
+            col2.write(f"{u[1]} - {u[2]}")
+            if col3.button("编辑", key=f"edit_u_{u[0]}"):
+                st.session_state.edit_u = u
+                st.rerun()
+            if col4.button("删除", key=f"del_u_{u[0]}"):
+                c.execute("DELETE FROM users WHERE username=?", (u[0],))
+                conn.commit()
+                st.rerun()
+                
         if st.session_state.edit_u:
             u_name, u_role, u_school = st.session_state.edit_u
             with st.form("edit_u_form"):
@@ -308,18 +305,17 @@ elif st.session_state.role == "系统管理员":
         c.execute("SELECT role, title, link, is_active FROM external_links")
         links = c.fetchall()
         for l in links:
-            with st.container():
-                col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
-                status = "已启用" if l[3] == 1 else "已禁用"
-                col1.write(f"**{l[0]}** ({status})")
-                col2.write(f"{l[1]}: {l[2]}")
-                if col3.button("编辑", key=f"edit_l_{l[0]}"):
-                    st.session_state.edit_link = l
-                    st.rerun()
-                if col4.button("删除", key=f"del_l_{l[0]}"):
-                    c.execute("DELETE FROM external_links WHERE role=?", (l[0],))
-                    conn.commit()
-                    st.rerun()
+            col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
+            status = "已启用" if l[3] == 1 else "已禁用"
+            col1.write(f"**{l[0]}** ({status})")
+            col2.write(f"{l[1]}: {l[2]}")
+            if col3.button("编辑", key=f"edit_l_{l[0]}"):
+                st.session_state.edit_link = l
+                st.rerun()
+            if col4.button("删除", key=f"del_l_{l[0]}"):
+                c.execute("DELETE FROM external_links WHERE role=?", (l[0],))
+                conn.commit()
+                st.rerun()
 
         if st.session_state.edit_link:
             e_role, e_title, e_link, e_active = st.session_state.edit_link
@@ -383,7 +379,6 @@ elif st.session_state.role in ["中小学教师", "教学管理者", "学生"]:
             for q_id, q_title, q_type, q_opts in questions:
                 st.write(f"**{q_title}**")
                 
-                # 量度题选项带文字
                 if q_type == "量表题 (1-5)":
                     scale_labels = {
                         "1": "1-非常不符合", 
@@ -432,7 +427,6 @@ elif st.session_state.role == "负责人":
 
     st.title("佐证材料提交")
     
-    # 完整的提交表单
     with st.form("upload_file"):
         col1, col2 = st.columns(2)
         contact = col1.text_input("联系人")
@@ -463,7 +457,6 @@ elif st.session_state.role == "负责人":
 
     st.divider()
     
-    # 已提交列表 + 撤回按钮
     st.subheader("已提交材料清单")
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
@@ -472,103 +465,21 @@ elif st.session_state.role == "负责人":
     
     if uploaded_files:
         for f_id, f_cat, f_name, f_time in uploaded_files:
-            with st.container():
-                col1, col2, col3, col4 = st.columns([2, 4, 3, 2])
-                col1.write(f"**{f_cat}**")
-                col2.write(f"{f_name}")
-                col3.caption(f"时间: {f_time}")
-                
-                if col4.button("撤回重传", key=f"del_file_{f_id}"):
-                    c.execute("DELETE FROM files WHERE id=?", (f_id,))
-                    conn.commit()
-                    
-                    filepath = os.path.join("uploads", f_name)
-                    if os.path.exists(filepath):
-                        os.remove(filepath)
-                        
-                    st.success("已撤回，请重新上传。")
-                    st.rerun()
-    else:
-        st.info("暂无提交记录。")
-    conn.close()                    val = st.radio(label=q_title, options=opts, key=f"q_{q_id}", label_visibility="collapsed")
-                    answers_to_save.append((q_id, val))
-                    
-                elif q_type == "多选题":
-                    opts = [o.strip() for o in q_opts.split("\n") if o.strip()]
-                    val = st.multiselect(label=q_title, options=opts, key=f"q_{q_id}", label_visibility="collapsed")
-                    answers_to_save.append((q_id, ",".join(val)))
-                    
-                st.write("---")
-                
-        if st.form_submit_button("提交问卷", type="primary"):
-            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            for q_id, ans in answers_to_save:
-                c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
-                          (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
-            conn.commit()
-            st.success("问卷提交成功！")
-    conn.close()
-
-# ================= 负责人材料端 =================
-elif st.session_state.role == "负责人":
-    st.sidebar.success(f"当前身份：负责人 ({st.session_state.school})")
-    if st.sidebar.button("退出登录"):
-        st.session_state.clear()
-        st.rerun()
-
-    st.title("佐证材料提交")
-    
-    with st.form("upload_file"):
-        file_cat = st.text_input("文件分类 (如：发展规划、实施方案)")
-        uploaded_file = st.file_uploader("选择文件")
-        if st.form_submit_button("上传材料"):
-            if uploaded_file and file_cat:
-                if not os.path.exists("uploads"): 
-                    os.makedirs("uploads")
-                filepath = os.path.join("uploads", uploaded_file.name)
-                with open(filepath, "wb") as f:
-                    f.write(uploaded_file.getbuffer())
-                
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
-                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                c.execute("INSERT INTO files (username, school, file_category, filename, time) VALUES (?, ?, ?, ?, ?)",
-                          (st.session_state.user, st.session_state.school, file_cat, uploaded_file.name, now))
+            col1, col2, col3, col4 = st.columns([2, 4, 3, 2])
+            col1.write(f"**{f_cat}**")
+            col2.write(f"{f_name}")
+            col3.caption(f"时间: {f_time}")
+            
+            if col4.button("撤回重传", key=f"del_file_{f_id}"):
+                c.execute("DELETE FROM files WHERE id=?", (f_id,))
                 conn.commit()
-                conn.close()
-                st.success("上传成功！")
-                st.rerun()
-            else:
-                st.error("请填写分类并选择文件。")
-
-    st.divider()
-    
-    # 【痛点修改3：负责人允许撤回重传材料】
-    st.subheader("已提交材料清单")
-    conn = sqlite3.connect("eval_system.db")
-    c = conn.cursor()
-    c.execute("SELECT id, file_category, filename, time FROM files WHERE school=?", (st.session_state.school,))
-    uploaded_files = c.fetchall()
-    
-    if uploaded_files:
-        st.info("如果传错文件，可以点击右侧按钮撤回重传。")
-        for f_id, f_cat, f_name, f_time in uploaded_files:
-            with st.container(border=True):
-                col1, col2, col3, col4 = st.columns([2, 3, 3, 2])
-                col1.write(f"**{f_cat}**")
-                col2.write(f"{f_name}")
-                col3.caption(f"时间: {f_time}")
                 
-                if col4.button("撤回重传", key=f"del_file_{f_id}", type="primary"):
-                    c.execute("DELETE FROM files WHERE id=?", (f_id,))
-                    conn.commit()
+                filepath = os.path.join("uploads", f_name)
+                if os.path.exists(filepath):
+                    os.remove(filepath)
                     
-                    filepath = os.path.join("uploads", f_name)
-                    if os.path.exists(filepath):
-                        os.remove(filepath)
-                        
-                    st.success("已撤回，请重新上传。")
-                    st.rerun()
+                st.success("已撤回，请重新上传。")
+                st.rerun()
     else:
         st.info("暂无提交记录。")
     conn.close()
