@@ -24,9 +24,6 @@ st.markdown("""
     .metric-value { font-size: 28px; font-weight: bold; color: #0F172A; line-height: 1.2; }
     .metric-label { font-size: 13px; color: #64748B; margin-top: 5px; }
     .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
-    .simple-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; margin-top: 10px; }
-    .simple-table th { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #64748B; font-weight: normal; }
-    .simple-table td { padding: 12px 8px; border-bottom: 1px solid #E2E8F0; color: #1E293B; }
     .section-title { font-size: 18px; font-weight: bold; color: #1E293B; margin-top: 30px; margin-bottom: 15px; border-left: 4px solid #2563EB; padding-left: 10px; }
     .scale-desc { background: #EFF6FF; color: #1D4ED8; padding: 10px 15px; border-radius: 6px; font-size: 14px; margin-bottom: 20px; }
     div[role="radiogroup"] { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
@@ -36,7 +33,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ================= 数据库（自动补齐缺失字段） =================
+# ================= 数据库初始化 =================
 def init_db():
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
@@ -45,13 +42,7 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, section_name TEXT, title TEXT, q_type TEXT, options TEXT, is_required INTEGER DEFAULT 1)''')
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, region TEXT, contact TEXT, file_category TEXT, filename TEXT, time TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT)''')
-    
-    # 强行补齐外部链接表缺失的字段
-    c.execute("PRAGMA table_info(external_links)")
-    cols = [info[1] for info in c.fetchall()]
-    if "title" not in cols: c.execute("ALTER TABLE external_links ADD COLUMN title TEXT DEFAULT ''")
-    if "note" not in cols: c.execute("ALTER TABLE external_links ADD COLUMN note TEXT DEFAULT ''")
+    c.execute('''CREATE TABLE IF NOT EXISTS external_links (role TEXT PRIMARY KEY, link TEXT, title TEXT, note TEXT)''')
     
     c.execute("SELECT COUNT(*) FROM users")
     if c.fetchone()[0] == 0:
@@ -67,6 +58,9 @@ init_db()
 
 if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
+if "edit_sec" not in st.session_state: st.session_state.edit_sec = None
+if "edit_q" not in st.session_state: st.session_state.edit_q = None
+if "edit_u" not in st.session_state: st.session_state.edit_u = None
 
 # ================= 登录页 =================
 if not st.session_state.login:
@@ -99,7 +93,7 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "导入/链接"])
 
-    # ============ Tab 1: 总览看板 ============
+    # 1. 总览看板
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -115,8 +109,6 @@ elif st.session_state.role == "系统管理员":
             st.markdown(f"<div class='metric-card'><div class='metric-value'>{df_ans['school'].nunique() if not df_ans.empty else 0}</div><div class='metric-label'>覆盖学校数</div></div>", unsafe_allow_html=True)
         
         st.markdown("<br>", unsafe_allow_html=True)
-        
-        # 纯原生组件替代乱码 HTML
         st.markdown("<div class='big-card'><h4>分身份统计</h4>", unsafe_allow_html=True)
         stat_data = pd.DataFrame({
             "身份": ["中小学教师", "教学管理者", "学生"],
@@ -128,25 +120,17 @@ elif st.session_state.role == "系统管理员":
         st.markdown("</div>", unsafe_allow_html=True)
         
         st.markdown("<div class='big-card'><h4>成熟度等级分布</h4>", unsafe_allow_html=True)
-        st.write("L5 引领期 (1份)  [████████████████████] 100%")
-        st.write("L4 融合期 (0份)  [                    ] 0%")
-        st.write("L3 规范期 (0份)  [                    ] 0%")
+        st.write("L5 引领期 (1份)")
+        st.progress(100)
+        st.write("L4 融合期 (0份)")
+        st.progress(0)
+        st.write("L3 规范期 (0份)")
+        st.progress(0)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ Tab 2: 答卷明细 ============
+    # 2. 答卷明细
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
-        c1, c2, c3 = st.columns(3)
-        c1.selectbox("全部身份", ["全部身份", "中小学教师", "教学管理者", "学生"])
-        c2.selectbox("全部渠道", ["全部渠道", "系统在线", "外部导入"])
-        c3.selectbox("全部等级", ["全部等级", "L5 引领期", "L4 融合期", "L1 起步期"])
-        
-        c4, c5, c6 = st.columns([2, 1, 1])
-        c4.text_input("按学校名称搜索", placeholder="输入学校名称")
-        c5.button("筛选", type="primary")
-        c6.button("重置")
-        st.write("---")
-        
         conn = sqlite3.connect("eval_system.db")
         df = pd.read_sql_query("SELECT a.school as 学校, a.role as 身份, q.title as 题目, a.answer as 回答, a.time as 提交时间 FROM answers a JOIN questions q ON a.q_id=q.id", conn)
         conn.close()
@@ -158,15 +142,9 @@ elif st.session_state.role == "系统管理员":
             st.info("没有符合条件的答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ Tab 3: 佐证材料 ============
+    # 3. 佐证材料
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
-        st.write("学校可按清单分批提交；同一学校多次提交会分别保留，便于追踪补充过程。")
-        
-        c1, c2 = st.columns([1, 1])
-        c1.button("打包下载全部 (答卷+材料)")
-        c2.button("批量导入材料")
-        
         conn = sqlite3.connect("eval_system.db")
         df_f = pd.read_sql_query("SELECT username as 联系人, school as 学校, region as 地区, filename as 文件名, time as 提交时间 FROM files", conn)
         conn.close()
@@ -176,7 +154,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无材料提交")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ Tab 4: 题库管理 ============
+    # 4. 题库管理
     with tab4:
         st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
         role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -184,102 +162,175 @@ elif st.session_state.role == "系统管理员":
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
         
+        # 分区管理
         st.markdown("### 一、 分区与指导语管理")
         c.execute("SELECT id, section_name, intro_text FROM sections WHERE role=?", (role_target,))
-        sections_data = c.fetchall()
-        if sections_data:
-            st.dataframe(pd.DataFrame(sections_data, columns=["ID", "分区名称", "提示语"]), use_container_width=True)
-        
+        for sec in c.fetchall():
+            col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
+            col1.write(f"**{sec[1]}**")
+            col2.write(sec[2] if sec[2] else "无提示语")
+            if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
+                st.session_state.edit_sec = (sec[0], sec[1], sec[2])
+                st.rerun()
+            if col4.button("删除", key=f"del_sec_{sec[0]}"):
+                c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
+                conn.commit(); st.rerun()
+
+        if st.session_state.edit_sec:
+            s_id, s_name_old, s_intro_old = st.session_state.edit_sec
+            with st.form("edit_sec_form"):
+                st.write("编辑分区")
+                new_s_name = st.text_input("分区名称", value=s_name_old)
+                new_s_intro = st.text_input("提示语", value=s_intro_old)
+                if st.form_submit_button("保存修改"):
+                    c.execute("UPDATE sections SET section_name=?, intro_text=? WHERE id=?", (new_s_name, new_s_intro, s_id))
+                    conn.commit()
+                    st.session_state.edit_sec = None
+                    st.rerun()
+
         with st.form("add_sec"):
             c1, c2 = st.columns(2)
-            s_name = c1.text_input("新建分区名称 (如: 第一部分 基本情况)")
-            s_intro = c2.text_input("该分区提示语 (如: 请打分1-5分)")
-            if st.form_submit_button("保存分区"):
+            s_name = c1.text_input("新建分区名称")
+            s_intro = c2.text_input("该分区提示语")
+            if st.form_submit_button("新增分区"):
                 if s_name:
                     c.execute("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", (role_target, s_name, s_intro))
-                    conn.commit(); st.success("分区已建好"); st.rerun()
+                    conn.commit(); st.success("成功"); st.rerun()
                     
         st.divider()
         
+        # 题目管理
         st.markdown("### 二、 题目管理")
-        c.execute("SELECT section_name FROM sections WHERE role=?", (role_target,))
-        existing_sections = [row[0] for row in c.fetchall()]
-            
-        df_q = pd.read_sql_query(f"SELECT id as 题号, section_name as 分区, title as 题干, q_type as 题型, is_required as 必答 FROM questions WHERE role='{role_target}'", conn)
-        if not df_q.empty: st.dataframe(df_q, use_container_width=True)
-            
+        c.execute("SELECT id, section_name, title, q_type, options FROM questions WHERE role=?", (role_target,))
+        for q in c.fetchall():
+            col1, col2, col3, col4, col5 = st.columns([1, 3, 1, 1, 1])
+            col1.write(q[1])
+            col2.write(q[2])
+            col3.write(q[3])
+            if col4.button("编辑", key=f"edit_q_{q[0]}"):
+                st.session_state.edit_q = (q[0], q[1], q[2], q[3], q[4])
+                st.rerun()
+            if col5.button("删除", key=f"del_q_{q[0]}"):
+                c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                conn.commit(); st.rerun()
+
+        if st.session_state.edit_q:
+            q_id, q_sec_old, q_title_old, q_type_old, q_opts_old = st.session_state.edit_q
+            with st.form("edit_q_form"):
+                st.write("编辑题目")
+                new_q_sec = st.text_input("所属分区", value=q_sec_old)
+                new_q_title = st.text_input("题干", value=q_title_old)
+                new_q_type = st.text_input("题型", value=q_type_old)
+                new_q_opts = st.text_area("选项", value=q_opts_old)
+                if st.form_submit_button("保存修改"):
+                    c.execute("UPDATE questions SET section_name=?, title=?, q_type=?, options=? WHERE id=?", 
+                              (new_q_sec, new_q_title, new_q_type, new_q_opts, q_id))
+                    conn.commit()
+                    st.session_state.edit_q = None
+                    st.rerun()
+
         with st.form("add_q"):
-            st.write("**新增题目**")
+            st.write("新增题目")
             c1, c2 = st.columns(2)
-            selected_sec = c1.selectbox("选择所属分区", existing_sections if existing_sections else ["请先在第一步创建分区"])
+            new_sec = c1.text_input("所属分区名称")
             new_type = c2.selectbox("题型", ["单选题", "多选题", "量表题(1-5)", "填空题"])
             new_title = st.text_input("题干")
-            new_opts = st.text_area("选项 (每行一个，量表题不需要填)")
-            is_required = st.checkbox("是否必答", value=True)
-            
+            new_opts = st.text_area("选项 (每行一个)")
             if st.form_submit_button("新增题目"):
-                if new_title and selected_sec != "请先在第一步创建分区":
-                    c.execute("INSERT INTO questions (role, section_name, title, q_type, options, is_required) VALUES (?, ?, ?, ?, ?, ?)", 
-                              (role_target, selected_sec, new_title, new_type, new_opts, int(is_required)))
-                    conn.commit(); st.success("新增成功"); st.rerun()
+                if new_title:
+                    c.execute("INSERT INTO questions (role, section_name, title, q_type, options) VALUES (?, ?, ?, ?, ?)", 
+                              (role_target, new_sec, new_title, new_type, new_opts))
+                    conn.commit(); st.success("成功"); st.rerun()
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ Tab 5: 账号管理 ============
+    # 5. 账号管理
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
+        
+        c.execute("SELECT username, role, school FROM users WHERE role != '系统管理员'")
+        for u in c.fetchall():
+            col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 1, 1])
+            col1.write(u[0])
+            col2.write(u[1])
+            col3.write(u[2])
+            if col4.button("编辑", key=f"edit_u_{u[0]}"):
+                st.session_state.edit_u = u[0]
+                st.rerun()
+            if col5.button("删除", key=f"del_u_{u[0]}"):
+                c.execute("DELETE FROM users WHERE username=?", (u[0],))
+                conn.commit(); st.rerun()
+
+        if st.session_state.edit_u:
+            c.execute("SELECT password, role, school FROM users WHERE username=?", (st.session_state.edit_u,))
+            edit_u_data = c.fetchone()
+            with st.form("edit_u_form"):
+                st.write(f"编辑账号：{st.session_state.edit_u}")
+                e_u_pwd = st.text_input("密码", value=edit_u_data[0])
+                e_u_role = st.text_input("身份", value=edit_u_data[1])
+                e_u_school = st.text_input("学校", value=edit_u_data[2])
+                if st.form_submit_button("保存修改"):
+                    c.execute("UPDATE users SET password=?, role=?, school=? WHERE username=?", 
+                              (e_u_pwd, e_u_role, e_u_school, st.session_state.edit_u))
+                    conn.commit()
+                    st.session_state.edit_u = None
+                    st.rerun()
+
         with st.form("add_user"):
-            st.write("**新增单个账号**")
+            st.write("新增账号")
             c1, c2 = st.columns(2)
             u_name = c1.text_input("账号")
-            u_pwd = c2.text_input("密码 (留空则223322)", value="223322")
+            u_pwd = c2.text_input("密码", value="223322")
             u_role = st.selectbox("身份", ["中小学教师", "教学管理者", "学生", "负责人"])
             u_school = st.text_input("学校")
-            if st.form_submit_button("创建账号"):
+            if st.form_submit_button("新增"):
                 if u_name:
-                    conn = sqlite3.connect("eval_system.db")
-                    c = conn.cursor()
                     try:
                         c.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (u_name, u_pwd, u_role, u_school))
-                        conn.commit(); st.success("创建成功")
+                        conn.commit(); st.success("成功")
                     except: st.error("账号已存在")
-                    conn.close(); st.rerun()
-        
-        st.divider()
-        conn = sqlite3.connect("eval_system.db")
-        df_all_u = pd.read_sql_query("SELECT username as 账号, role as 身份, school as 学校 FROM users", conn)
+                    st.rerun()
         conn.close()
-        st.dataframe(df_all_u, use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ Tab 6: 门户与链接 ============
+    # 6. 导入/链接
     with tab6:
-        st.markdown("<div class='big-card'><h4>门户与链接配置</h4><p style='color:#64748B;'>填入后，入口页对应身份卡片会出现按钮。留空则显示系统自带问卷。</p>", unsafe_allow_html=True)
+        st.markdown("<div class='big-card'><h4>外部链接配置</h4>", unsafe_allow_html=True)
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
         
+        st.markdown("#### 已保存的链接")
+        c.execute("SELECT role, title, link FROM external_links")
+        for link_row in c.fetchall():
+            col1, col2, col3, col4 = st.columns([2, 2, 4, 1])
+            col1.write(link_row[0])
+            col2.write(link_row[1])
+            col3.write(link_row[2])
+            if col4.button("删除", key=f"del_link_{link_row[0]}"):
+                c.execute("DELETE FROM external_links WHERE role=?", (link_row[0],))
+                conn.commit(); st.rerun()
+
+        st.divider()
+        st.markdown("#### 新增/编辑链接")
         with st.form("link_config_form"):
             role_link = st.selectbox("配置角色", ["中小学教师", "教学管理者", "学生", "负责人"])
-            
-            conn = sqlite3.connect("eval_system.db")
-            c = conn.cursor()
             c.execute("SELECT link, title, note FROM external_links WHERE role=?", (role_link,))
             res = c.fetchone()
             cur_link = res[0] if res else ""
             cur_title = res[1] if res else ""
             cur_note = res[2] if res else ""
-            conn.close()
 
             c1, c2 = st.columns(2)
             new_link = c1.text_input("问卷星/小程序链接 (URL)", value=cur_link)
-            new_title = c2.text_input("显示名称", value=cur_title if cur_title else f"{role_link}问卷")
-            new_note = st.text_area("备注", value=cur_note if cur_note else "在问卷星发布问卷后，把分享链接粘贴到这里。")
+            new_title = c2.text_input("显示名称", value=cur_title)
+            new_note = st.text_area("备注", value=cur_note)
             
-            if st.form_submit_button("保存配置"):
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
+            if st.form_submit_button("保存/更新配置"):
                 c.execute("INSERT OR REPLACE INTO external_links (role, link, title, note) VALUES (?, ?, ?, ?)", (role_link, new_link, new_title, new_note))
-                conn.commit(); conn.close()
-                st.success("外部链接配置已保存！")
-        
+                conn.commit(); st.success("已保存！"); st.rerun()
+        conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
 # ================= 普通用户答题端 =================
@@ -406,4 +457,80 @@ else:
             st.info("您还没有填写过问卷。")
             
         if st.button("返回首页"): st.session_state.page="home"; st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)        else:
+            st.info("没有符合条件的答卷")
         st.markdown("</div>", unsafe_allow_html=True)
+
+    # ============ 3. 佐证材料 ============
+    with tab3:
+        st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
+        conn = sqlite3.connect("eval_system.db")
+        df_f = pd.read_sql_query("SELECT username as 联系人, school as 学校, region as 地区, filename as 文件名, time as 提交时间 FROM files", conn)
+        conn.close()
+        if not df_f.empty:
+            st.dataframe(df_f, use_container_width=True)
+        else:
+            st.info("暂无材料提交")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # ============ 4. 题库管理（编辑与删除） ============
+    with tab4:
+        st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
+        role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
+        
+        conn = sqlite3.connect("eval_system.db")
+        c = conn.cursor()
+        
+        # 分区管理
+        st.markdown("### 一、 分区与指导语管理")
+        c.execute("SELECT id, section_name, intro_text FROM sections WHERE role=?", (role_target,))
+        for sec in c.fetchall():
+            col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
+            col1.write(f"**{sec[1]}**")
+            col2.write(sec[2] if sec[2] else "无提示语")
+            if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
+                st.session_state.edit_sec_id = sec[0]
+                st.rerun()
+            if col4.button("删除", key=f"del_sec_{sec[0]}"):
+                c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
+                conn.commit(); st.rerun()
+
+        # 分区编辑表单
+        if st.session_state.edit_sec_id:
+            c.execute("SELECT section_name, intro_text FROM sections WHERE id=?", (st.session_state.edit_sec_id,))
+            edit_sec_data = c.fetchone()
+            with st.form("edit_sec_form"):
+                st.write("编辑分区")
+                new_sec_name = st.text_input("分区名称", value=edit_sec_data[0])
+                new_sec_intro = st.text_input("提示语", value=edit_sec_data[1])
+                if st.form_submit_button("保存修改"):
+                    c.execute("UPDATE sections SET section_name=?, intro_text=? WHERE id=?", (new_sec_name, new_sec_intro, st.session_state.edit_sec_id))
+                    conn.commit()
+                    st.session_state.edit_sec_id = None
+                    st.rerun()
+        
+        with st.form("add_sec"):
+            c1, c2 = st.columns(2)
+            s_name = c1.text_input("新建分区名称")
+            s_intro = c2.text_input("该分区提示语")
+            if st.form_submit_button("新增分区"):
+                if s_name:
+                    c.execute("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", (role_target, s_name, s_intro))
+                    conn.commit(); st.success("成功"); st.rerun()
+                    
+        st.divider()
+        
+        # 题目管理
+        st.markdown("### 二、 题目管理")
+        c.execute("SELECT id, section_name, title, q_type, options FROM questions WHERE role=?", (role_target,))
+        for q in c.fetchall():
+            col1, col2, col3, col4, col5 = st.columns([1, 3, 1, 1, 1])
+            col1.write(q[1])
+            col2.write(q[2])
+            col3.write(q[3])
+            if col4.button("编辑", key=f"edit_q_{q[0]}"):
+                st.session_state.edit_q_id = q[0]
+                st.rerun()
+            if col5.button("删除", key=f"del_q_{q[0]}"):
+                c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                conn.commit(); st.rerun()
