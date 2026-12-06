@@ -48,16 +48,11 @@ def init_db():
 init_db()
 
 # 状态管理
-if "login" not in st.session_state: 
-    st.session_state.login = False
-if "edit_sec" not in st.session_state: 
-    st.session_state.edit_sec = None
-if "edit_q" not in st.session_state: 
-    st.session_state.edit_q = None
-if "edit_u" not in st.session_state: 
-    st.session_state.edit_u = None
-if "edit_link" not in st.session_state: 
-    st.session_state.edit_link = None
+if "login" not in st.session_state: st.session_state.login = False
+if "edit_sec" not in st.session_state: st.session_state.edit_sec = None
+if "edit_q" not in st.session_state: st.session_state.edit_q = None
+if "edit_u" not in st.session_state: st.session_state.edit_u = None
+if "edit_link" not in st.session_state: st.session_state.edit_link = None
 
 # ================= 登录页 =================
 if not st.session_state.login:
@@ -71,7 +66,8 @@ if not st.session_state.login:
             if st.form_submit_button("登录", use_container_width=True):
                 conn = sqlite3.connect("eval_system.db")
                 c = conn.cursor()
-                c.execute("SELECT role, school FROM users WHERE username=? AND password=?", (u, p))
+                sql = "SELECT role, school FROM users WHERE username=? AND password=?"
+                c.execute(sql, (u, p))
                 res = c.fetchone()
                 conn.close()
                 if res:
@@ -92,7 +88,6 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "门户与链接"])
 
-    # 1. 总览看板
     with tab1:
         st.subheader("数据总览")
         conn = sqlite3.connect("eval_system.db")
@@ -101,14 +96,10 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         
         c1, c2, c3, c4 = st.columns(4)
-        with c1:
-            st.metric("答卷总数", len(df_ans))
-        with c2:
-            st.metric("覆盖学校数", df_ans['school'].nunique() if not df_ans.empty else 0)
-        with c3:
-            st.metric("材料文件数", df_files['cnt'].iloc[0] if not df_files.empty else 0)
-        with c4:
-            st.metric("待生成AI分析", 0)
+        c1.metric("答卷总数", len(df_ans))
+        c2.metric("覆盖学校数", df_ans['school'].nunique() if not df_ans.empty else 0)
+        c3.metric("材料文件数", df_files['cnt'].iloc[0] if not df_files.empty else 0)
+        c4.metric("待生成AI分析", 0)
 
         st.divider()
         st.subheader("分身份统计")
@@ -119,25 +110,11 @@ elif st.session_state.role == "系统管理员":
         })
         st.dataframe(stat_data, use_container_width=True, hide_index=True)
 
-        st.divider()
-        st.subheader("成熟度等级分布")
-        col_a, col_b = st.columns([2, 8])
-        col_a.success("L5 引领期")
-        col_b.progress(100)
-        
-        col_a, col_b = st.columns([2, 8])
-        col_a.info("L4 融合期")
-        col_b.progress(0)
-        
-        col_a, col_b = st.columns([2, 8])
-        col_a.warning("L3 规范期")
-        col_b.progress(0)
-
-    # 2. 答卷明细
     with tab2:
         st.subheader("答卷明细")
         conn = sqlite3.connect("eval_system.db")
-        df = pd.read_sql_query("SELECT a.school as 学校, a.role as 身份, q.title as 题目, a.answer as 回答, a.time as 提交时间 FROM answers a JOIN questions q ON a.q_id=q.id", conn)
+        sql = "SELECT a.school as 学校, a.role as 身份, q.title as 题目, a.answer as 回答, a.time as 提交时间 FROM answers a JOIN questions q ON a.q_id=q.id"
+        df = pd.read_sql_query(sql, conn)
         conn.close()
         if not df.empty:
             st.dataframe(df, use_container_width=True)
@@ -146,18 +123,17 @@ elif st.session_state.role == "系统管理员":
         else:
             st.info("暂无数据")
 
-    # 3. 佐证材料
     with tab3:
         st.subheader("佐证材料提交记录")
         conn = sqlite3.connect("eval_system.db")
-        df_f = pd.read_sql_query("SELECT username as 联系人, school as 学校, file_category as 分类, filename as 文件名, time as 提交时间 FROM files", conn)
+        sql = "SELECT username as 联系人, school as 学校, file_category as 分类, filename as 文件名, time as 提交时间 FROM files"
+        df_f = pd.read_sql_query(sql, conn)
         conn.close()
         if not df_f.empty:
             st.dataframe(df_f, use_container_width=True)
         else:
             st.info("暂无材料提交")
 
-    # 4. 题库管理
     with tab4:
         st.subheader("题库管理")
         role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -174,7 +150,8 @@ elif st.session_state.role == "系统管理员":
                 st.session_state.edit_sec = (sec[0], sec[1], sec[2])
                 st.rerun()
             if col4.button("删除", key=f"del_sec_{sec[0]}"):
-                c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
+                sql = "DELETE FROM sections WHERE id=?"
+                c.execute(sql, (sec[0],))
                 conn.commit()
                 st.rerun()
 
@@ -185,7 +162,8 @@ elif st.session_state.role == "系统管理员":
                 ns = st.text_input("分区名称", value=s_name)
                 ni = st.text_input("提示语", value=s_intro)
                 if st.form_submit_button("保存"):
-                    c.execute("UPDATE sections SET section_name=?, intro_text=? WHERE id=?", (ns, ni, s_id))
+                    sql = "UPDATE sections SET section_name=?, intro_text=? WHERE id=?"
+                    c.execute(sql, (ns, ni, s_id))
                     conn.commit()
                     st.session_state.edit_sec = None
                     st.rerun()
@@ -196,7 +174,8 @@ elif st.session_state.role == "系统管理员":
             ni = c2.text_input("提示语")
             if st.form_submit_button("添加分区"):
                 if ns:
-                    c.execute("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", (role_target, ns, ni))
+                    sql = "INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)"
+                    c.execute(sql, (role_target, ns, ni))
                     conn.commit()
                     st.rerun()
 
@@ -211,7 +190,8 @@ elif st.session_state.role == "系统管理员":
                 st.session_state.edit_q = q
                 st.rerun()
             if col4.button("删除", key=f"del_q_{q[0]}"):
-                c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                sql = "DELETE FROM questions WHERE id=?"
+                c.execute(sql, (q[0],))
                 conn.commit()
                 st.rerun()
                 
@@ -224,7 +204,8 @@ elif st.session_state.role == "系统管理员":
                 eq_type = st.selectbox("题型", ["单选题", "多选题", "量表题 (1-5)"], index=["单选题", "多选题", "量表题 (1-5)"].index(q_type) if q_type in ["单选题", "多选题", "量表题 (1-5)"] else 0)
                 eq_opts = st.text_area("选项", value=q_opts if q_opts else "")
                 if st.form_submit_button("保存修改"):
-                    c.execute("UPDATE questions SET section_name=?, title=?, q_type=?, options=? WHERE id=?", (eq_sec, eq_title, eq_type, eq_opts, q_id))
+                    sql = "UPDATE questions SET section_name=?, title=?, q_type=?, options=? WHERE id=?"
+                    c.execute(sql, (eq_sec, eq_title, eq_type, eq_opts, q_id))
                     conn.commit()
                     st.session_state.edit_q = None
                     st.rerun()
@@ -237,12 +218,12 @@ elif st.session_state.role == "系统管理员":
                 q_opts = st.text_area("选项 (每行一个，量表题无需填写)")
                 if st.form_submit_button("添加题目"):
                     if q_title:
-                        c.execute("INSERT INTO questions (role, section_name, title, q_type, options) VALUES (?, ?, ?, ?, ?)", (role_target, q_sec, q_title, q_type, q_opts))
+                        sql = "INSERT INTO questions (role, section_name, title, q_type, options) VALUES (?, ?, ?, ?, ?)"
+                        c.execute(sql, (role_target, q_sec, q_title, q_type, q_opts))
                         conn.commit()
                         st.rerun()
         conn.close()
 
-    # 5. 账号管理
     with tab5:
         st.subheader("账号管理")
         conn = sqlite3.connect("eval_system.db")
@@ -258,7 +239,8 @@ elif st.session_state.role == "系统管理员":
                 st.session_state.edit_u = u
                 st.rerun()
             if col4.button("删除", key=f"del_u_{u[0]}"):
-                c.execute("DELETE FROM users WHERE username=?", (u[0],))
+                sql = "DELETE FROM users WHERE username=?"
+                c.execute(sql, (u[0],))
                 conn.commit()
                 st.rerun()
                 
@@ -271,9 +253,11 @@ elif st.session_state.role == "系统管理员":
                 nu_pwd = st.text_input("重置密码 (留空不修改)")
                 if st.form_submit_button("保存"):
                     if nu_pwd:
-                        c.execute("UPDATE users SET role=?, school=?, password=? WHERE username=?", (nu_role, nu_school, nu_pwd, u_name))
+                        sql = "UPDATE users SET role=?, school=?, password=? WHERE username=?"
+                        c.execute(sql, (nu_role, nu_school, nu_pwd, u_name))
                     else:
-                        c.execute("UPDATE users SET role=?, school=? WHERE username=?", (nu_role, nu_school, u_name))
+                        sql = "UPDATE users SET role=?, school=? WHERE username=?"
+                        c.execute(sql, (nu_role, nu_school, u_name))
                     conn.commit()
                     st.session_state.edit_u = None
                     st.rerun()
@@ -287,7 +271,8 @@ elif st.session_state.role == "系统管理员":
             if st.form_submit_button("创建账号"):
                 if au_name and au_pwd:
                     try:
-                        c.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (au_name, au_pwd, au_role, au_school))
+                        sql = "INSERT INTO users VALUES (?, ?, ?, ?)"
+                        c.execute(sql, (au_name, au_pwd, au_role, au_school))
                         conn.commit()
                         st.success("添加成功")
                         st.rerun()
@@ -295,7 +280,6 @@ elif st.session_state.role == "系统管理员":
                         st.error("账号已存在")
         conn.close()
 
-    # 6. 门户与链接
     with tab6:
         st.subheader("门户与链接管理")
         st.info("用于控制教师、管理者、学生登录后，是否直接内部跳转到问卷星。")
@@ -313,7 +297,8 @@ elif st.session_state.role == "系统管理员":
                 st.session_state.edit_link = l
                 st.rerun()
             if col4.button("删除", key=f"del_l_{l[0]}"):
-                c.execute("DELETE FROM external_links WHERE role=?", (l[0],))
+                sql = "DELETE FROM external_links WHERE role=?"
+                c.execute(sql, (l[0],))
                 conn.commit()
                 st.rerun()
 
@@ -325,7 +310,8 @@ elif st.session_state.role == "系统管理员":
                 ne_link = st.text_input("链接地址", value=e_link)
                 ne_active = st.checkbox("是否启用", value=(e_active==1))
                 if st.form_submit_button("保存"):
-                    c.execute("UPDATE external_links SET title=?, link=?, is_active=? WHERE role=?", (ne_title, ne_link, 1 if ne_active else 0, e_role))
+                    sql = "UPDATE external_links SET title=?, link=?, is_active=? WHERE role=?"
+                    c.execute(sql, (ne_title, ne_link, 1 if ne_active else 0, e_role))
                     conn.commit()
                     st.session_state.edit_link = None
                     st.rerun()
@@ -338,7 +324,8 @@ elif st.session_state.role == "系统管理员":
             al_active = st.checkbox("立即启用", value=True)
             if st.form_submit_button("保存"):
                 if al_link:
-                    c.execute("INSERT OR REPLACE INTO external_links (role, title, link, is_active) VALUES (?, ?, ?, ?)", (al_role, al_title, al_link, 1 if al_active else 0))
+                    sql = "INSERT OR REPLACE INTO external_links (role, title, link, is_active) VALUES (?, ?, ?, ?)"
+                    c.execute(sql, (al_role, al_title, al_link, 1 if al_active else 0))
                     conn.commit()
                     st.rerun()
         conn.close()
@@ -411,14 +398,14 @@ elif st.session_state.role in ["中小学教师", "教学管理者", "学生"]:
                 
         if st.form_submit_button("提交问卷", type="primary"):
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            sql = "INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)"
             for q_id, ans in answers_to_save:
-                c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
-                          (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
+                c.execute(sql, (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
             conn.commit()
             st.success("问卷提交成功！")
     conn.close()
 
-# ================= 负责人材料端 (完全重构) =================
+# ================= 负责人材料端 =================
 elif st.session_state.role == "负责人":
     st.sidebar.success(f"当前身份：负责人 ({st.session_state.school})")
     if st.sidebar.button("退出登录"):
@@ -426,23 +413,19 @@ elif st.session_state.role == "负责人":
         st.rerun()
 
     st.title("佐证材料提交")
-    st.info("尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在测评平台上提交佐证材料。填报时请确保材料真实客观，方案制度类请提供正式发布稿或盖章件。课题组郑重承诺，所有提交材料仅用于本次教育科学研究并严格保密。")
+    st.info("尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在测评平台上提交佐证材料。请对照下方清单准备，分项提交。课题组郑重承诺，所有提交材料仅用于本次教育科学研究并严格保密。")
 
-    # 学校基础信息表单
-    with st.container():
-        st.subheader("学校信息")
-        col1, col2 = st.columns(2)
-        school_name = col1.text_input("学校名称", value=st.session_state.school, disabled=True)
-        region = col2.text_input("所在地区", placeholder="例如：陕西省西安市雁塔区")
-        col3, col4 = st.columns(2)
-        contact = col3.text_input("联系人及联系方式", placeholder="姓名 手机号/微信号")
-        note = col4.text_input("补充说明", placeholder="例如：部分材料涉密，已做脱敏处理")
+    col1, col2 = st.columns(2)
+    school_name = col1.text_input("学校名称", value=st.session_state.school, disabled=True)
+    region = col2.text_input("所在地区", placeholder="例如：陕西省西安市雁塔区")
+    col3, col4 = st.columns(2)
+    contact = col3.text_input("联系人及联系方式", placeholder="姓名 手机号/微信号")
+    note = col4.text_input("补充说明", placeholder="例如：部分材料涉密，已做脱敏处理")
 
     st.divider()
     st.subheader("按清单上传材料")
     st.caption("支持 docx, pdf, 图片等。可分批提交，未备齐的项目可留空，后续再次提交即可。")
 
-    # 10项材料清单
     checklist = [
         {"id": 1, "title": "转型规划文本", "desc": "学校近三年制定的教学数字化转型规划文本，需包含明确的愿景、目标与定位。"},
         {"id": 2, "title": "实施方案与任务分解表", "desc": "推进该规划的具体实施方案与任务分解表，需标明阶段划分、时间节点与责任部门。"},
@@ -459,116 +442,44 @@ elif st.session_state.role == "负责人":
     conn = sqlite3.connect("eval_system.db")
     c = conn.cursor()
     
-    # 查询当前学校已上传的材料
     c.execute("SELECT id, file_category, filename, time FROM files WHERE school=?", (st.session_state.school,))
     uploaded_records = {row[1]: {"id": row[0], "filename": row[2], "time": row[3]} for row in c.fetchall()}
 
     for item in checklist:
         cat_name = item["title"]
-        with st.container(border=True):
-            st.markdown(f"**{item['id']}. {cat_name}**")
-            st.caption(item["desc"])
-            
-            if cat_name in uploaded_records:
-                rec = uploaded_records[cat_name]
-                col_a, col_b, col_c = st.columns([4, 3, 2])
-                col_a.success(f"已提交：{rec['filename']}")
-                col_b.caption(f"上传时间：{rec['time']}")
-                
-                # 撤回重传按钮
-                if col_c.button("撤回重传", key=f"del_{cat_name}"):
-                    c.execute("DELETE FROM files WHERE id=?", (rec['id'],))
-                    conn.commit()
-                    filepath = os.path.join("uploads", rec['filename'])
-                    if os.path.exists(filepath):
-                        os.remove(filepath)
-                    st.success("已撤回，请重新上传。")
-                    st.rerun()
-            else:
-                uploaded_file = st.file_uploader(f"上传 {cat_name}", key=f"up_{cat_name}")
-                if uploaded_file is not None:
-                    if st.button(f"确认提交该文件", key=f"btn_{cat_name}", type="primary"):
-                        if not os.path.exists("uploads"): 
-                            os.makedirs("uploads")
-                        filepath = os.path.join("uploads", uploaded_file.name)
-                        with open(filepath, "wb") as f:
-                            f.write(uploaded_file.getbuffer())
-                        
-                        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        # 写入数据库
-                        c.execute("INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                  (st.session_state.user, st.session_state.school, region, contact, cat_name, uploaded_file.name, now))
-                        conn.commit()
-                        st.success(f"「{cat_name}」上传成功！")
-                        st.rerun()
-    conn.close()                c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
-                          (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
-            conn.commit()
-            st.success("问卷提交成功！")
-    conn.close()
-
-# ================= 负责人材料端 =================
-elif st.session_state.role == "负责人":
-    st.sidebar.success(f"当前身份：负责人 ({st.session_state.school})")
-    if st.sidebar.button("退出登录"):
-        st.session_state.clear()
-        st.rerun()
-
-    st.title("佐证材料提交")
-    
-    with st.form("upload_file"):
-        col1, col2 = st.columns(2)
-        contact = col1.text_input("联系人")
-        region = col2.text_input("地区")
+        st.markdown(f"**{item['id']}. {cat_name}**")
+        st.caption(item["desc"])
         
-        file_cat = st.text_input("文件分类 (如：发展规划、实施方案)")
-        uploaded_file = st.file_uploader("选择文件")
-        
-        if st.form_submit_button("上传材料", type="primary"):
-            if uploaded_file and file_cat:
-                if not os.path.exists("uploads"): 
-                    os.makedirs("uploads")
-                filepath = os.path.join("uploads", uploaded_file.name)
-                with open(filepath, "wb") as f:
-                    f.write(uploaded_file.getbuffer())
-                
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
-                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                c.execute("INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (st.session_state.user, st.session_state.school, region, contact, file_cat, uploaded_file.name, now))
-                conn.commit()
-                conn.close()
-                st.success("上传成功！")
-                st.rerun()
-            else:
-                st.error("请填写完整信息并选择文件。")
-
-    st.divider()
-    
-    st.subheader("已提交材料清单")
-    conn = sqlite3.connect("eval_system.db")
-    c = conn.cursor()
-    c.execute("SELECT id, file_category, filename, time FROM files WHERE school=?", (st.session_state.school,))
-    uploaded_files = c.fetchall()
-    
-    if uploaded_files:
-        for f_id, f_cat, f_name, f_time in uploaded_files:
-            col1, col2, col3, col4 = st.columns([2, 4, 3, 2])
-            col1.write(f"**{f_cat}**")
-            col2.write(f"{f_name}")
-            col3.caption(f"时间: {f_time}")
+        if cat_name in uploaded_records:
+            rec = uploaded_records[cat_name]
+            c1, c2, c3 = st.columns([4, 3, 2])
+            c1.success(f"已提交：{rec['filename']}")
+            c2.caption(f"上传时间：{rec['time']}")
             
-            if col4.button("撤回重传", key=f"del_file_{f_id}"):
-                c.execute("DELETE FROM files WHERE id=?", (f_id,))
+            if c3.button("撤回重传", key=f"del_{cat_name}"):
+                sql = "DELETE FROM files WHERE id=?"
+                c.execute(sql, (rec['id'],))
                 conn.commit()
-                
-                filepath = os.path.join("uploads", f_name)
+                filepath = os.path.join("uploads", rec['filename'])
                 if os.path.exists(filepath):
                     os.remove(filepath)
-                    
                 st.success("已撤回，请重新上传。")
                 st.rerun()
-    else:
-        st.info("暂无提交记录。")
+        else:
+            uploaded_file = st.file_uploader(f"上传 {cat_name}", key=f"up_{cat_name}")
+            if uploaded_file is not None:
+                if st.button(f"确认提交该文件", key=f"btn_{cat_name}", type="primary"):
+                    if not os.path.exists("uploads"): 
+                        os.makedirs("uploads")
+                    filepath = os.path.join("uploads", uploaded_file.name)
+                    with open(filepath, "wb") as f:
+                        f.write(uploaded_file.getbuffer())
+                    
+                    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    sql = "INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                    c.execute(sql, (st.session_state.user, st.session_state.school, region, contact, cat_name, uploaded_file.name, now))
+                    conn.commit()
+                    st.success(f"「{cat_name}」上传成功！")
+                    st.rerun()
+        st.write("") # 给每个卡片加个空行保持距离
     conn.close()
