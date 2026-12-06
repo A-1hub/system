@@ -418,6 +418,95 @@ elif st.session_state.role in ["中小学教师", "教学管理者", "学生"]:
             st.success("问卷提交成功！")
     conn.close()
 
+# ================= 负责人材料端 (完全重构) =================
+elif st.session_state.role == "负责人":
+    st.sidebar.success(f"当前身份：负责人 ({st.session_state.school})")
+    if st.sidebar.button("退出登录"):
+        st.session_state.clear()
+        st.rerun()
+
+    st.title("佐证材料提交")
+    st.info("尊敬的学校领导、负责老师：您好！为评估贵校教学数字化转型成熟度水平，特邀请贵校在测评平台上提交佐证材料。填报时请确保材料真实客观，方案制度类请提供正式发布稿或盖章件。课题组郑重承诺，所有提交材料仅用于本次教育科学研究并严格保密。")
+
+    # 学校基础信息表单
+    with st.container():
+        st.subheader("学校信息")
+        col1, col2 = st.columns(2)
+        school_name = col1.text_input("学校名称", value=st.session_state.school, disabled=True)
+        region = col2.text_input("所在地区", placeholder="例如：陕西省西安市雁塔区")
+        col3, col4 = st.columns(2)
+        contact = col3.text_input("联系人及联系方式", placeholder="姓名 手机号/微信号")
+        note = col4.text_input("补充说明", placeholder="例如：部分材料涉密，已做脱敏处理")
+
+    st.divider()
+    st.subheader("按清单上传材料")
+    st.caption("支持 docx, pdf, 图片等。可分批提交，未备齐的项目可留空，后续再次提交即可。")
+
+    # 10项材料清单
+    checklist = [
+        {"id": 1, "title": "转型规划文本", "desc": "学校近三年制定的教学数字化转型规划文本，需包含明确的愿景、目标与定位。"},
+        {"id": 2, "title": "实施方案与任务分解表", "desc": "推进该规划的具体实施方案与任务分解表，需标明阶段划分、时间节点与责任部门。"},
+        {"id": 3, "title": "监测报告与修订记录", "desc": "近期的规划实施监测报告、年度总结或修订记录，证明学校存在常态化的监测与动态调整机制。"},
+        {"id": 4, "title": "网络环境技术参数", "desc": "学校网络环境技术参数清单（如出口带宽、校园网覆盖率），如有近期网络测速截图请一并提供。"},
+        {"id": 5, "title": "新型教学空间清单与照片", "desc": "智慧教室、创客空间等新型教学空间的建设清单与实景照片，并附带近一学期的空间使用排课表。"},
+        {"id": 6, "title": "师生终端设备台账", "desc": "师生教学终端设备台账，列明当前的师机比、生机比以及主要设备的更新周期。"},
+        {"id": 7, "title": "运维制度与报修台账", "desc": "学校设施设备运维管理制度文件，以及近一个月的报修处理台账记录。"},
+        {"id": 8, "title": "数据采集标准与学情分析样例", "desc": "教与学数据采集标准与管理制度文件，并附上1-2份基于平台数据生成的学情分析报告样例。"},
+        {"id": 9, "title": "数据安全与隐私保护", "desc": "教与学数据安全与隐私保护管理制度、伦理审查机制文件，以及近期的数据安全培训记录。"},
+        {"id": 10, "title": "弹性排课与跨班级管理", "desc": "学校弹性排课、跨班级/跨年级教学管理的制度文件及本学期的实际排课运行台账。"}
+    ]
+
+    conn = sqlite3.connect("eval_system.db")
+    c = conn.cursor()
+    
+    # 查询当前学校已上传的材料
+    c.execute("SELECT id, file_category, filename, time FROM files WHERE school=?", (st.session_state.school,))
+    uploaded_records = {row[1]: {"id": row[0], "filename": row[2], "time": row[3]} for row in c.fetchall()}
+
+    for item in checklist:
+        cat_name = item["title"]
+        with st.container(border=True):
+            st.markdown(f"**{item['id']}. {cat_name}**")
+            st.caption(item["desc"])
+            
+            if cat_name in uploaded_records:
+                rec = uploaded_records[cat_name]
+                col_a, col_b, col_c = st.columns([4, 3, 2])
+                col_a.success(f"已提交：{rec['filename']}")
+                col_b.caption(f"上传时间：{rec['time']}")
+                
+                # 撤回重传按钮
+                if col_c.button("撤回重传", key=f"del_{cat_name}"):
+                    c.execute("DELETE FROM files WHERE id=?", (rec['id'],))
+                    conn.commit()
+                    filepath = os.path.join("uploads", rec['filename'])
+                    if os.path.exists(filepath):
+                        os.remove(filepath)
+                    st.success("已撤回，请重新上传。")
+                    st.rerun()
+            else:
+                uploaded_file = st.file_uploader(f"上传 {cat_name}", key=f"up_{cat_name}")
+                if uploaded_file is not None:
+                    if st.button(f"确认提交该文件", key=f"btn_{cat_name}", type="primary"):
+                        if not os.path.exists("uploads"): 
+                            os.makedirs("uploads")
+                        filepath = os.path.join("uploads", uploaded_file.name)
+                        with open(filepath, "wb") as f:
+                            f.write(uploaded_file.getbuffer())
+                        
+                        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        # 写入数据库
+                        c.execute("INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                  (st.session_state.user, st.session_state.school, region, contact, cat_name, uploaded_file.name, now))
+                        conn.commit()
+                        st.success(f"「{cat_name}」上传成功！")
+                        st.rerun()
+    conn.close()                c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", 
+                          (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
+            conn.commit()
+            st.success("问卷提交成功！")
+    conn.close()
+
 # ================= 负责人材料端 =================
 elif st.session_state.role == "负责人":
     st.sidebar.success(f"当前身份：负责人 ({st.session_state.school})")
