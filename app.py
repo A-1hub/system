@@ -39,7 +39,6 @@ def init_db():
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT, role TEXT, school TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS sections (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, section_name TEXT, intro_text TEXT)''')
-    # 题库表增加 status 字段：active/inactive
     c.execute('''CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, section_name TEXT, title TEXT, q_type TEXT, options TEXT, is_required INTEGER DEFAULT 1, status TEXT DEFAULT 'active')''')
     c.execute('''CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, role TEXT, q_id INTEGER, answer TEXT, time TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, school TEXT, region TEXT, contact TEXT, file_category TEXT, filename TEXT, time TEXT)''')
@@ -58,9 +57,12 @@ def init_db():
 init_db()
 
 # 状态管理
-for key in ["login", "edit_sec", "edit_q", "edit_u", "edit_link"]:
-    if key not in st.session_state: st.session_state[key] = None if key != "login" else False
+if "login" not in st.session_state: st.session_state.login = False
 if "page" not in st.session_state: st.session_state.page = "home"
+if "edit_sec" not in st.session_state: st.session_state.edit_sec = None
+if "edit_q" not in st.session_state: st.session_state.edit_q = None
+if "edit_u" not in st.session_state: st.session_state.edit_u = None
+if "edit_link" not in st.session_state: st.session_state.edit_link = None
 
 # ================= 登录页 =================
 if not st.session_state.login:
@@ -93,7 +95,7 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "门户与链接"])
 
-    # ============ 1. 总览看板 ============
+    # 1. 总览看板 (原生组件绝对不乱码)
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -127,7 +129,7 @@ elif st.session_state.role == "系统管理员":
         st.progress(0)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 2. 答卷明细 ============
+    # 2. 答卷明细
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -141,7 +143,7 @@ elif st.session_state.role == "系统管理员":
             st.info("没有符合条件的答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 3. 佐证材料 ============
+    # 3. 佐证材料
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -153,7 +155,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无材料提交")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 4. 题库管理 ============
+    # 4. 题库管理 (支持编辑、停用、删除)
     with tab4:
         st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
         role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -161,7 +163,6 @@ elif st.session_state.role == "系统管理员":
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
         
-        # --- 分区管理 ---
         st.markdown("### 一、 分区与指导语管理")
         c.execute("SELECT id, section_name, intro_text FROM sections WHERE role=?", (role_target,))
         for sec in c.fetchall():
@@ -198,11 +199,10 @@ elif st.session_state.role == "系统管理员":
                     
         st.divider()
         
-        # --- 题目管理 ---
         st.markdown("### 二、 题目管理")
         c.execute("SELECT id, section_name, title, q_type, options, status FROM questions WHERE role=?", (role_target,))
         for q in c.fetchall():
-            col1, col2, col3, col4, col5, col6 = st.columns([1, 2, 1, 1, 1, 1])
+            col1, col2, col3, col4, col5, col6 = st.columns([1, 3, 1, 1, 1, 1])
             col1.write(q[1])
             col2.write(q[2])
             col3.write(q[3])
@@ -212,16 +212,13 @@ elif st.session_state.role == "系统管理员":
                 st.session_state.edit_q = (q[0], q[1], q[2], q[3], q[4])
                 st.rerun()
                 
-            # 停用/启用 切换
             btn_label = "停用" if q[5] == 'active' else "启用"
             if col6.button(btn_label, key=f"toggle_q_{q[0]}"):
                 new_status = 'inactive' if q[5] == 'active' else 'active'
                 c.execute("UPDATE questions SET status=? WHERE id=?", (new_status, q[0]))
                 conn.commit(); st.rerun()
                 
-            # 删除按钮
             if st.button("删除该题", key=f"del_q_{q[0]}"):
-                # 检查是否有作答记录
                 c.execute("SELECT COUNT(*) FROM answers WHERE q_id=?", (q[0],))
                 if c.fetchone()[0] > 0:
                     st.error("该题已有作答记录，无法物理删除，请使用【停用】。")
@@ -236,7 +233,7 @@ elif st.session_state.role == "系统管理员":
                 new_q_sec = st.text_input("所属分区", value=q_sec_old)
                 new_q_title = st.text_input("题干", value=q_title_old)
                 new_q_type = st.text_input("题型", value=q_type_old)
-                new_q_opts = st.text_area("选项 (每行一个，量表题可不填)", value=q_opts_old)
+                new_q_opts = st.text_area("选项 (每行一个)", value=q_opts_old)
                 if st.form_submit_button("保存修改"):
                     c.execute("UPDATE questions SET section_name=?, title=?, q_type=?, options=? WHERE id=?", 
                               (new_q_sec, new_q_title, new_q_type, new_q_opts, q_id))
@@ -260,7 +257,7 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 5. 账号管理 ============
+    # 5. 账号管理 (支持编辑、删除)
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -312,7 +309,7 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # ============ 6. 门户与链接 ============
+    # 6. 门户与链接 (展示列表，支持编辑、删除)
     with tab6:
         st.markdown("<div class='big-card'><h4>门户与链接配置</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -391,7 +388,7 @@ else:
 
     elif st.session_state.page == "survey":
         conn = sqlite3.connect("eval_system.db")
-        # 只查询 status='active' 的题目
+        # 只拉取 status 为 active 的题目
         qs = pd.read_sql_query("SELECT id, section_name, title, q_type, options FROM questions WHERE role=? AND status='active' ORDER BY id", conn, params=(st.session_state.role,))
         c = conn.cursor()
         c.execute("SELECT section_name, intro_text FROM sections WHERE role=?", (st.session_state.role,))
@@ -485,170 +482,7 @@ else:
             st.info("您还没有填写过问卷。")
             
         if st.button("返回首页"): st.session_state.page="home"; st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)        c = conn.cursor()
-        c.execute("SELECT link, title FROM external_links WHERE role=?", (st.session_state.role,))
-        ext_res = c.fetchone()
-        ext_link = ext_res[0] if ext_res else ""
-        ext_title = ext_res[1] if ext_res and ext_res[1] else "填写正式问卷"
-        conn.close()
-
-        c1, c2 = st.columns(2)
-        if st.session_state.role == "负责人":
-            if c1.button("提交佐证材料", use_container_width=True): st.session_state.page = "upload"; st.rerun()
-        else:
-            if ext_link and ext_link.startswith("http"):
-                st.markdown(f'<a href="{ext_link}" target="_blank"><button style="width:100%; height:50px; background-color:#2563EB; color:white; border:none; border-radius:8px; font-size:16px; margin-bottom:20px;">{ext_title}</button></a>', unsafe_allow_html=True)
-            else:
-                if c1.button(ext_title, use_container_width=True): st.session_state.page = "survey"; st.rerun()
-            if c2.button("我的答卷与结果", use_container_width=True): st.session_state.page = "result"; st.rerun()
-        
         st.markdown("</div>", unsafe_allow_html=True)
-
-    elif st.session_state.page == "survey":
-        conn = sqlite3.connect("eval_system.db")
-        qs = pd.read_sql_query("SELECT id, section_name, title, q_type, options FROM questions WHERE role=? ORDER BY id", conn, params=(st.session_state.role,))
-        c = conn.cursor()
-        c.execute("SELECT section_name, intro_text FROM sections WHERE role=?", (st.session_state.role,))
-        sec_dict = dict(c.fetchall())
-        conn.close()
-
-        st.markdown(f"<div class='big-card'><h3>评估问卷</h3></div>", unsafe_allow_html=True)
-        if qs.empty:
-            st.warning("暂无题目。")
-        else:
-            with st.form("survey"):
-                answers = {}
-                last_section = ""
-                for _, row in qs.iterrows():
-                    if row['section_name'] != last_section:
-                        st.markdown(f"<div class='section-title'>{row['section_name']}</div>", unsafe_allow_html=True)
-                        sec_intro = sec_dict.get(row['section_name'], "")
-                        if sec_intro:
-                            st.markdown(f"<div class='scale-desc'>{sec_intro}</div>", unsafe_allow_html=True)
-                        last_section = row['section_name']
-                        
-                    st.markdown(f"<div class='big-card'><b>{row['title']}</b>", unsafe_allow_html=True)
-                    opts = row['options'].split("\n") if row['options'] else []
-                    if row['q_type'] == '量表题(1-5)':
-                        answers[row['id']] = st.radio("", ["1","2","3","4","5"], horizontal=True, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '单选题':
-                        answers[row['id']] = st.radio("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '多选题':
-                        answers[row['id']] = st.multiselect("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '填空题':
-                        answers[row['id']] = st.text_input("", key=f"q_{row['id']}", label_visibility="collapsed")
-                    st.markdown("</div>", unsafe_allow_html=True)
-                
-                if st.form_submit_button("提交问卷", use_container_width=True):
-                    conn = sqlite3.connect("eval_system.db")
-                    c = conn.cursor()
-                    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    for q_id, ans in answers.items():
-                        if not ans and row['q_type'] == '多选题': ans = ""
-                        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
-                    conn.commit(); conn.close()
-                    st.success("提交成功")
-                    st.session_state.page = "home"
-                    st.rerun()
-
-    elif st.session_state.page == "upload":
-        st.markdown("<div class='big-card'><h4>佐证材料提交</h4>", unsafe_allow_html=True)
-        st.text_input("学校名称", value=st.session_state.school, disabled=True)
-        st.text_input("地区", placeholder="例如：陕西省西安市")
-        st.text_input("联系人", value=st.session_state.user)
-        st.text_area("说明")
-        
-        categories = ["1. 转型规划文本", "2. 实施方案与任务分解表", "3. 监测报告", "4. 网络环境", "5. 教学空间", "6. 设备台账", "7. 运维制度", "8. 数据采集", "9. 数据安全", "10. 弹性排课"]
-        with st.form("upload_materials"):
-            uploaded_files = {}
-            for cat in categories:
-                st.markdown(f"**{cat}**")
-                uploaded_files[cat] = st.file_uploader(f"上传 {cat}", key=f"upload_{cat}")
-            if st.form_submit_button("提交全部材料"):
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
-                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                count = 0
-                for cat, file in uploaded_files.items():
-                    if file is not None:
-                        c.execute("INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)", 
-                                  (st.session_state.user, st.session_state.school, "", st.session_state.user, cat, file.name, now))
-                        count += 1
-                conn.commit(); conn.close()
-                if count > 0: st.success(f"成功提交 {count} 份材料")
-                else: st.warning("没有选择文件")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    elif st.session_state.page == "result":
-        st.markdown("<div class='big-card'><h4>我的答卷与结果</h4>", unsafe_allow_html=True)
-        conn = sqlite3.connect("eval_system.db")
-        df_my = pd.read_sql_query("SELECT q.title as 题目, a.answer as 回答, a.time as 时间 FROM answers a JOIN questions q ON a.q_id=q.id WHERE a.username=?", conn, params=(st.session_state.user,))
-        conn.close()
-        
-        if not df_my.empty:
-            st.dataframe(df_my, use_container_width=True)
-            if st.button("生成AI评估"):
-                with st.spinner("分析中..."):
-                    text = "\n".join([f"{r['题目']}: {r['回答']}" for _, r in df_my.iterrows()])
-                    try:
-                        client = OpenAI(api_key=ZHIPU_API_KEY, base_url="https://open.bigmodel.cn/api/paas/v4/")
-                        res = client.chat.completions.create(model="glm-4-flash", messages=[{"role": "user", "content": f"根据作答，给出200字诊断：\n{text}"}])
-                        st.info(res.choices[0].message.content)
-                    except: st.error("AI调用失败")
-        else:
-            st.info("您还没有填写过问卷。")
-            
-        if st.button("返回首页"): st.session_state.page="home"; st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)                    if row['q_type'] == '量表题(1-5)':
-                        answers[row['id']] = st.radio("", ["1","2","3","4","5"], horizontal=True, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '单选题':
-                        answers[row['id']] = st.radio("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '多选题':
-                        answers[row['id']] = st.multiselect("", opts, key=f"q_{row['id']}", label_visibility="collapsed")
-                    elif row['q_type'] == '填空题':
-                        answers[row['id']] = st.text_input("", key=f"q_{row['id']}", label_visibility="collapsed")
-                    st.markdown("</div>", unsafe_allow_html=True)
-                
-                if st.form_submit_button("提交问卷", use_container_width=True):
-                    conn = sqlite3.connect("eval_system.db")
-                    c = conn.cursor()
-                    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    for q_id, ans in answers.items():
-                        if not ans and row['q_type'] == '多选题': ans = ""
-                        c.execute("INSERT INTO answers (username, school, role, q_id, answer, time) VALUES (?, ?, ?, ?, ?, ?)", (st.session_state.user, st.session_state.school, st.session_state.role, q_id, str(ans), now))
-                    conn.commit(); conn.close()
-                    st.success("提交成功")
-                    st.session_state.page = "home"
-                    st.rerun()
-
-    elif st.session_state.page == "upload":
-        st.markdown("<div class='big-card'><h4>佐证材料提交</h4>", unsafe_allow_html=True)
-        st.text_input("学校名称", value=st.session_state.school, disabled=True)
-        st.text_input("地区", placeholder="例如：陕西省西安市")
-        st.text_input("联系人", value=st.session_state.user)
-        st.text_area("说明")
-        
-        categories = ["1. 转型规划文本", "2. 实施方案与任务分解表", "3. 监测报告", "4. 网络环境", "5. 教学空间", "6. 设备台账", "7. 运维制度", "8. 数据采集", "9. 数据安全", "10. 弹性排课"]
-        with st.form("upload_materials"):
-            uploaded_files = {}
-            for cat in categories:
-                st.markdown(f"**{cat}**")
-                uploaded_files[cat] = st.file_uploader(f"上传 {cat}", key=f"upload_{cat}")
-            if st.form_submit_button("提交全部材料"):
-                conn = sqlite3.connect("eval_system.db")
-                c = conn.cursor()
-                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                count = 0
-                for cat, file in uploaded_files.items():
-                    if file is not None:
-                        c.execute("INSERT INTO files (username, school, region, contact, file_category, filename, time) VALUES (?, ?, ?, ?, ?, ?, ?)", 
-                                  (st.session_state.user, st.session_state.school, "", st.session_state.user, cat, file.name, now))
-                        count += 1
-                conn.commit(); conn.close()
-                if count > 0: st.success(f"成功提交 {count} 份材料")
-                else: st.warning("没有选择文件")
-        st.markdown("</div>", unsafe_allow_html=True)
-
     elif st.session_state.page == "result":
         st.markdown("<div class='big-card'><h4>我的答卷与结果</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
