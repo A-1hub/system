@@ -20,12 +20,18 @@ st.markdown("""
     .logo-box { background: #2563EB; color: white; font-weight: bold; padding: 6px 12px; border-radius: 6px; margin-right: 15px; font-size: 16px; }
     .nav-text { font-size: 16px; font-weight: bold; color: #1E293B; }
     .nav-right { margin-left: auto; color: #64748B; font-size: 14px; }
+    
+    /* 卡片样式 */
     .metric-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 15px; border: 1px solid #F1F5F9; }
     .metric-value { font-size: 28px; font-weight: bold; color: #0F172A; line-height: 1.2; }
     .metric-label { font-size: 13px; color: #64748B; margin-top: 5px; }
     .big-card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #E2E8F0; }
+    
+    /* 答题分区与提示语 */
     .section-title { font-size: 18px; font-weight: bold; color: #1E293B; margin-top: 30px; margin-bottom: 15px; border-left: 4px solid #2563EB; padding-left: 10px; }
     .scale-desc { background: #EFF6FF; color: #1D4ED8; padding: 10px 15px; border-radius: 6px; font-size: 14px; margin-bottom: 20px; }
+    
+    /* 选项按钮样式 */
     div[role="radiogroup"] { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
     div[role="radiogroup"] > label { background: white; border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px 20px; text-align: center; cursor: pointer; min-width: 80px;}
     div[role="radiogroup"] > label[data-checked="true"] { background: #EFF6FF; border-color: #2563EB; color: #2563EB; font-weight: bold; }
@@ -52,6 +58,13 @@ def init_db():
             ("manager", "223322", "教学管理者", "海南中学"),
             ("student", "223322", "学生", "海南中学"),
             ("school", "223322", "负责人", "海南中学")
+        ])
+    
+    c.execute("SELECT COUNT(*) FROM sections")
+    if c.fetchone()[0] == 0:
+        c.executemany("INSERT INTO sections (role, section_name, intro_text) VALUES (?, ?, ?)", [
+            ("中小学教师", "第一部分 基本情况", "请选择符合您实际情况的选项。"),
+            ("中小学教师", "第二部分 中小学教学数字化转型成熟度情况", "请根据您的实际情况，对以下描述进行评价。1=非常不符合，2=比较不符合，3=一般，4=比较符合，5=非常符合。")
         ])
     conn.commit(); conn.close()
 init_db()
@@ -95,7 +108,7 @@ elif st.session_state.role == "系统管理员":
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["总览看板", "答卷明细", "佐证材料", "题库管理", "账号管理", "门户与链接"])
 
-    # 1. 总览看板 (原生组件绝对不乱码)
+    # ============ 1. 总览看板 ============
     with tab1:
         conn = sqlite3.connect("eval_system.db")
         df_ans = pd.read_sql_query("SELECT * FROM answers", conn)
@@ -111,6 +124,7 @@ elif st.session_state.role == "系统管理员":
             st.markdown(f"<div class='metric-card'><div class='metric-value'>{df_ans['school'].nunique() if not df_ans.empty else 0}</div><div class='metric-label'>覆盖学校数</div></div>", unsafe_allow_html=True)
         
         st.markdown("<br>", unsafe_allow_html=True)
+        
         st.markdown("<div class='big-card'><h4>分身份统计</h4>", unsafe_allow_html=True)
         stat_data = pd.DataFrame({
             "身份": ["中小学教师", "教学管理者", "学生"],
@@ -121,15 +135,20 @@ elif st.session_state.role == "系统管理员":
         st.markdown("</div>", unsafe_allow_html=True)
         
         st.markdown("<div class='big-card'><h4>成熟度等级分布</h4>", unsafe_allow_html=True)
+        # 使用原生 st.progress，不会乱码
         st.write("L5 引领期")
         st.progress(100)
         st.write("L4 融合期")
         st.progress(0)
         st.write("L3 规范期")
         st.progress(0)
+        st.write("L2 探索期")
+        st.progress(0)
+        st.write("L1 起步期")
+        st.progress(0)
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 2. 答卷明细
+    # ============ 2. 答卷明细 ============
     with tab2:
         st.markdown("<div class='big-card'><h4>答卷明细</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -143,7 +162,7 @@ elif st.session_state.role == "系统管理员":
             st.info("没有符合条件的答卷")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 3. 佐证材料
+    # ============ 3. 佐证材料 ============
     with tab3:
         st.markdown("<div class='big-card'><h4>佐证材料提交记录</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -155,7 +174,7 @@ elif st.session_state.role == "系统管理员":
             st.info("暂无材料提交")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 4. 题库管理 (支持编辑、停用、删除)
+    # ============ 4. 题库管理（带卡片边框的 CRUD） ============
     with tab4:
         st.markdown("<div class='big-card'><h4>题库管理</h4>", unsafe_allow_html=True)
         role_target = st.radio("当前角色", ["中小学教师", "教学管理者", "学生"], horizontal=True)
@@ -163,18 +182,22 @@ elif st.session_state.role == "系统管理员":
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
         
+        # --- 分区管理 ---
         st.markdown("### 一、 分区与指导语管理")
         c.execute("SELECT id, section_name, intro_text FROM sections WHERE role=?", (role_target,))
-        for sec in c.fetchall():
-            col1, col2, col3, col4 = st.columns([2, 4, 1, 1])
-            col1.write(f"**{sec[1]}**")
-            col2.write(sec[2] if sec[2] else "无提示语")
-            if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
-                st.session_state.edit_sec = (sec[0], sec[1], sec[2])
-                st.rerun()
-            if col4.button("删除", key=f"del_sec_{sec[0]}"):
-                c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
-                conn.commit(); st.rerun()
+        sections = c.fetchall()
+        
+        for sec in sections:
+            with st.container(border=True):
+                col1, col2, col3, col4 = st.columns([3, 4, 1, 1])
+                col1.write(f"**{sec[1]}**")
+                col2.write(sec[2] if sec[2] else "无提示语")
+                if col3.button("编辑", key=f"edit_sec_{sec[0]}"):
+                    st.session_state.edit_sec = (sec[0], sec[1], sec[2])
+                    st.rerun()
+                if col4.button("删除", key=f"del_sec_{sec[0]}"):
+                    c.execute("DELETE FROM sections WHERE id=?", (sec[0],))
+                    conn.commit(); st.rerun()
 
         if st.session_state.edit_sec:
             s_id, s_name_old, s_intro_old = st.session_state.edit_sec
@@ -199,32 +222,37 @@ elif st.session_state.role == "系统管理员":
                     
         st.divider()
         
+        # --- 题目管理 ---
         st.markdown("### 二、 题目管理")
         c.execute("SELECT id, section_name, title, q_type, options, status FROM questions WHERE role=?", (role_target,))
-        for q in c.fetchall():
-            col1, col2, col3, col4, col5, col6 = st.columns([1, 3, 1, 1, 1, 1])
-            col1.write(q[1])
-            col2.write(q[2])
-            col3.write(q[3])
-            col4.write("启用" if q[5] == 'active' else "停用")
-            
-            if col5.button("编辑", key=f"edit_q_{q[0]}"):
-                st.session_state.edit_q = (q[0], q[1], q[2], q[3], q[4])
-                st.rerun()
+        questions = c.fetchall()
+        
+        for q in questions:
+            with st.container(border=True):
+                col1, col2, col3, col4, col5, col6 = st.columns([1.5, 3.5, 1, 1, 1, 1])
+                col1.write(f"**{q[1]}**")
+                col2.write(q[2])
+                col3.write(q[3])
+                col4.write("启用" if q[5] == 'active' else "停用")
                 
-            btn_label = "停用" if q[5] == 'active' else "启用"
-            if col6.button(btn_label, key=f"toggle_q_{q[0]}"):
-                new_status = 'inactive' if q[5] == 'active' else 'active'
-                c.execute("UPDATE questions SET status=? WHERE id=?", (new_status, q[0]))
-                conn.commit(); st.rerun()
-                
-            if st.button("删除该题", key=f"del_q_{q[0]}"):
-                c.execute("SELECT COUNT(*) FROM answers WHERE q_id=?", (q[0],))
-                if c.fetchone()[0] > 0:
-                    st.error("该题已有作答记录，无法物理删除，请使用【停用】。")
-                else:
-                    c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                if col5.button("编辑", key=f"edit_q_{q[0]}"):
+                    st.session_state.edit_q = (q[0], q[1], q[2], q[3], q[4])
+                    st.rerun()
+                    
+                btn_label = "停用" if q[5] == 'active' else "启用"
+                if col6.button(btn_label, key=f"toggle_q_{q[0]}"):
+                    new_status = 'inactive' if q[5] == 'active' else 'active'
+                    c.execute("UPDATE questions SET status=? WHERE id=?", (new_status, q[0]))
                     conn.commit(); st.rerun()
+                    
+                # 删除按钮单独一行，避免拥挤
+                if st.button("删除该题", key=f"del_q_{q[0]}", type="primary"):
+                    c.execute("SELECT COUNT(*) FROM answers WHERE q_id=?", (q[0],))
+                    if c.fetchone()[0] > 0:
+                        st.error("该题已有作答记录，无法物理删除，请使用【停用】。")
+                    else:
+                        c.execute("DELETE FROM questions WHERE id=?", (q[0],))
+                        conn.commit(); st.rerun()
 
         if st.session_state.edit_q:
             q_id, q_sec_old, q_title_old, q_type_old, q_opts_old = st.session_state.edit_q
@@ -257,25 +285,28 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 5. 账号管理 (支持编辑、删除)
+    # ============ 5. 账号管理（带列表与操作） ============
     with tab5:
         st.markdown("<div class='big-card'><h4>账号管理</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
         c = conn.cursor()
         
         c.execute("SELECT username, role, school FROM users WHERE role != '系统管理员'")
-        for u in c.fetchall():
-            col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 1, 1])
-            col1.write(u[0])
-            col2.write(u[1])
-            col3.write(u[2])
-            if col4.button("编辑", key=f"edit_u_{u[0]}"):
-                st.session_state.edit_u = u[0]
-                st.rerun()
-            if col5.button("删除", key=f"del_u_{u[0]}"):
-                c.execute("DELETE FROM answers WHERE username=?", (u[0],))
-                c.execute("DELETE FROM users WHERE username=?", (u[0],))
-                conn.commit(); st.rerun()
+        users = c.fetchall()
+        
+        for u in users:
+            with st.container(border=True):
+                col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 1, 1])
+                col1.write(u[0])
+                col2.write(u[1])
+                col3.write(u[2])
+                if col4.button("编辑", key=f"edit_u_{u[0]}"):
+                    st.session_state.edit_u = u[0]
+                    st.rerun()
+                if col5.button("删除", key=f"del_u_{u[0]}"):
+                    c.execute("DELETE FROM answers WHERE username=?", (u[0],))
+                    c.execute("DELETE FROM users WHERE username=?", (u[0],))
+                    conn.commit(); st.rerun()
 
         if st.session_state.edit_u:
             c.execute("SELECT password, role, school FROM users WHERE username=?", (st.session_state.edit_u,))
@@ -309,7 +340,7 @@ elif st.session_state.role == "系统管理员":
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # 6. 门户与链接 (展示列表，支持编辑、删除)
+    # ============ 6. 门户与链接（带列表与编辑删除） ============
     with tab6:
         st.markdown("<div class='big-card'><h4>门户与链接配置</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
@@ -317,17 +348,20 @@ elif st.session_state.role == "系统管理员":
         
         st.markdown("#### 已保存的链接")
         c.execute("SELECT role, title, link FROM external_links")
-        for link_row in c.fetchall():
-            col1, col2, col3, col4, col5 = st.columns([2, 2, 4, 1, 1])
-            col1.write(link_row[0])
-            col2.write(link_row[1])
-            col3.write(link_row[2])
-            if col4.button("编辑", key=f"edit_link_{link_row[0]}"):
-                st.session_state.edit_link = link_row[0]
-                st.rerun()
-            if col5.button("删除", key=f"del_link_{link_row[0]}"):
-                c.execute("DELETE FROM external_links WHERE role=?", (link_row[0],))
-                conn.commit(); st.rerun()
+        links = c.fetchall()
+        
+        for link_row in links:
+            with st.container(border=True):
+                col1, col2, col3, col4, col5 = st.columns([2, 2, 4, 1, 1])
+                col1.write(link_row[0])
+                col2.write(link_row[1])
+                col3.write(link_row[2])
+                if col4.button("编辑", key=f"edit_link_{link_row[0]}"):
+                    st.session_state.edit_link = link_row[0]
+                    st.rerun()
+                if col5.button("删除", key=f"del_link_{link_row[0]}"):
+                    c.execute("DELETE FROM external_links WHERE role=?", (link_row[0],))
+                    conn.commit(); st.rerun()
 
         if st.session_state.edit_link:
             c.execute("SELECT link, title, note FROM external_links WHERE role=?", (st.session_state.edit_link,))
@@ -388,7 +422,6 @@ else:
 
     elif st.session_state.page == "survey":
         conn = sqlite3.connect("eval_system.db")
-        # 只拉取 status 为 active 的题目
         qs = pd.read_sql_query("SELECT id, section_name, title, q_type, options FROM questions WHERE role=? AND status='active' ORDER BY id", conn, params=(st.session_state.role,))
         c = conn.cursor()
         c.execute("SELECT section_name, intro_text FROM sections WHERE role=?", (st.session_state.role,))
@@ -462,27 +495,6 @@ else:
                 else: st.warning("没有选择文件")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    elif st.session_state.page == "result":
-        st.markdown("<div class='big-card'><h4>我的答卷与结果</h4>", unsafe_allow_html=True)
-        conn = sqlite3.connect("eval_system.db")
-        df_my = pd.read_sql_query("SELECT q.title as 题目, a.answer as 回答, a.time as 时间 FROM answers a JOIN questions q ON a.q_id=q.id WHERE a.username=?", conn, params=(st.session_state.user,))
-        conn.close()
-        
-        if not df_my.empty:
-            st.dataframe(df_my, use_container_width=True)
-            if st.button("生成AI评估"):
-                with st.spinner("分析中..."):
-                    text = "\n".join([f"{r['题目']}: {r['回答']}" for _, r in df_my.iterrows()])
-                    try:
-                        client = OpenAI(api_key=ZHIPU_API_KEY, base_url="https://open.bigmodel.cn/api/paas/v4/")
-                        res = client.chat.completions.create(model="glm-4-flash", messages=[{"role": "user", "content": f"根据作答，给出200字诊断：\n{text}"}])
-                        st.info(res.choices[0].message.content)
-                    except: st.error("AI调用失败")
-        else:
-            st.info("您还没有填写过问卷。")
-            
-        if st.button("返回首页"): st.session_state.page="home"; st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
     elif st.session_state.page == "result":
         st.markdown("<div class='big-card'><h4>我的答卷与结果</h4>", unsafe_allow_html=True)
         conn = sqlite3.connect("eval_system.db")
